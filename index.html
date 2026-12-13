@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 14.5 籃球經理人 (PER校正與MVP榜修復版)</title>
+  <title>HoopGM 14.7 籃球經理人 (單項能力潛力上限與微光探索版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -349,6 +349,7 @@ const AI_TEAMS_T2 = [
 let G = null;
 let draftAutoTimer = null;
 let fantasyAutoTimer = null;
+let liveClutchSession = null;
 let UI = {
   tab: 'home',
   homeSub: 'main', // main, ladder, stats, news
@@ -573,6 +574,51 @@ function hasPos(p, pos) {
   return Array.isArray(p.secPos) && p.secPos.includes(pos);
 }
 
+// ===== Per-Attribute Individual Potential Ceilings (單項能力潛力上限引擎) =====
+function genStatCaps(stats, truePot, ovr, arch, unicornKey = '', age = 22) {
+  const s = stats || {};
+  const caps = {};
+  const headroom = Math.max(0, (truePot || ovr || 70) - (ovr || 70));
+  const hi = (arch && Array.isArray(arch.hi)) ? arch.hi : [];
+  const mid = (arch && Array.isArray(arch.mid)) ? arch.mid : [];
+  const lo = (arch && Array.isArray(arch.lo)) ? arch.lo : [];
+
+  // 隨機賦予 1~2 項個人天賦突破方向（同樣潛力 90，有人擅長長投、有人擅長防守或組織）
+  const focusGroups = [
+    ['three', 'mid'],
+    ['perDef', 'steal'],
+    ['rimDef', 'reb'],
+    ['fin', 'ath'],
+    ['play', 'iq']
+  ];
+  const bonusFocus = pick(focusGroups);
+  const allKeys = ['fin','mid','three','play','perDef','rimDef','reb','steal','size','ath','iq','stamina'];
+
+  allKeys.forEach(k => {
+    const cur = Number.isFinite(s[k]) ? s[k] : 60;
+    if (k === 'size') {
+      caps[k] = cur; // 靜態身材天賦不隨訓練改變
+      return;
+    }
+    let mult = 0.72;
+    if (hi.includes(k)) mult = 1.25 + Math.random() * 0.35;
+    else if (mid.includes(k)) mult = 0.70 + Math.random() * 0.35;
+    else if (lo.includes(k)) mult = 0.18 + Math.random() * 0.28;
+    else mult = 0.55 + Math.random() * 0.35;
+
+    if (bonusFocus.includes(k)) mult += 0.32;
+    if (k === 'ath' || k === 'stamina') mult *= 0.65;
+    if (unicornKey) mult += 0.22;
+
+    // 老將仍有極小幅技術微調空間，但大幅收斂
+    const ageFactor = age >= 29 ? 0.35 : age >= 26 ? 0.65 : 1.0;
+    const rawGain = headroom * mult * ageFactor + (hi.includes(k) || bonusFocus.includes(k) ? rand(1, 4) : rand(0, 2));
+    const maxCap = unicornKey ? 99 : (k === 'three' ? 95 : k === 'mid' ? 94 : 96);
+    caps[k] = clamp(Math.max(cur, Math.round(cur + rawGain)), cur, maxCap);
+  });
+  return caps;
+}
+
 function genPlayer(opts = {}) {
   const unicornTpl = opts.unicornKey
     ? (UNICORN_TEMPLATES.find(u => u.key === opts.unicornKey) || pick(UNICORN_TEMPLATES))
@@ -639,7 +685,9 @@ function genPlayer(opts = {}) {
     unicornDesc: unicornTpl ? unicornTpl.traitDesc : '',
     badge: (unicornTpl ? unicornTpl.badge : arch.badge) || (ovr >= 86 ? '關鍵先生' : ''),
     usage: clamp(arch.usage + rand(-3, 4), 10, 34),
-    stats, ovr, truePot,
+    stats,
+    statCaps: genStatCaps(stats, truePot, ovr, arch, unicornTpl ? unicornTpl.key : '', age),
+    ovr, truePot,
     scoutPotMin: clamp(truePot - scoutErr, 58, 99),
     scoutPotMax: clamp(truePot + scoutErr, 62, 99),
     scouted: false,
@@ -698,6 +746,10 @@ function sanitizePlayer(p) {
   if (!Array.isArray(p.awardLog)) p.awardLog = [];
   if (!Array.isArray(p.secPos)) {
     p.secPos = computeSecondaryPositions(p.pos, p.height || 200, p.weight || 95, p.wingspan || 208, p.stats || {}, p.ovr || 72);
+  }
+  if (!p.statCaps || typeof p.statCaps !== 'object') {
+    const matchedArch = ARCHETYPES.find(a => a.name === p.arch) || null;
+    p.statCaps = genStatCaps(p.stats || {}, p.truePot || p.ovr || 72, p.ovr || 72, matchedArch, p.unicornKey || '', p.age || 22);
   }
 }
 
@@ -1782,154 +1834,357 @@ function sampleStatCount(expected, spread = 0.42) {
   return Math.max(0, Math.round(expected + noise));
 }
 
-function simSingleMatch(teamA, teamB, opts = {}) {
+// ===== True Possession-by-Possession Match Engine (4 Quarters + OT + Lead Tracker + Position-Realistic Stats) =====
+const POS_REB_MULT = { C: 2.35, PF: 1.75, SF: 1.05, SG: 0.62, PG: 0.50 };
+const POS_AST_MULT = { PG: 2.60, SG: 1.15, SF: 0.90, PF: 0.48, C: 0.32 };
+
+function weightedPick(items, weightFn) {
+  let total = 0;
+  const ws = items.map(it => { const w = Math.max(0.001, weightFn(it)); total += w; return w; });
+  let r = Math.random() * total;
+  for (let i = 0; i < items.length; i++) {
+    r -= ws[i];
+    if (r <= 0) return items[i];
+  }
+  return items[items.length - 1];
+}
+
+function buildTeamMatchEntries(tm, idx, physMatch) {
+  const active = tm.roster.filter(p => !p.stashed && !p.gleague && !p.loaned && p.injury === 0);
+  let entries = active.map(p => {
+    const pct = getPlayerRotSum(tm, p.id);
+    let pEdge = 0;
+    if (pct > 0) {
+      POSITIONS.forEach(pos => {
+        const pp = tm.rotation[p.id]?.[pos] || 0;
+        if (pp > 0) pEdge += (idx === 0 ? physMatch.posEdgesA[pos] : -physMatch.posEdgesA[pos]) * (pp / pct);
+      });
+    }
+    return { p, pct, min: Math.round(pct * 0.48 * 10) / 10, pEdge };
+  }).filter(e => e.min > 0);
+
+  if (entries.length === 0) {
+    autoBuildRotation(tm);
+    entries = active.map(p => {
+      const pct = getPlayerRotSum(tm, p.id);
+      return { p, pct, min: Math.round(pct * 0.48 * 10) / 10, pEdge: 0 };
+    }).filter(e => e.min > 0);
+  }
+  if (entries.length === 0 && tm.roster.length > 0) {
+    entries = tm.roster.slice(0, 8).map(p => ({ p, pct: 60, min: 28.8, pEdge: 0 }));
+  }
+
+  const optsMap = tm.scoringOptions || {};
+  return entries.map(e => {
+    const p = e.p;
+    const uk = p.unicornKey || '';
+    let effU = p.usage || 18;
+    if (optsMap.first === p.id) effU *= 1.32;
+    else if (optsMap.second === p.id) effU *= 1.15;
+    else if (optsMap.third === p.id) effU *= 1.05;
+    else effU *= 0.86;
+    if (tm.direction === 'develop' && tm.groomId === p.id) effU *= 1.12;
+
+    const shootW = Math.max(0.2, e.min * effU * (0.82 + (p.ovr - 65) * 0.012));
+
+    // 籃板權重：中鋒與大前鋒自然主導籃板（除非後衛擁有極端籃板數值）
+    const posRebM = POS_REB_MULT[p.pos] || 1.0;
+    const physRebM = clampF(1 + (p.height - 198) * 0.024 + (p.wingspan - 205) * 0.014, 0.55, 1.85);
+    const rebW = Math.max(0.05, e.min * posRebM * physRebM * Math.pow(Math.max(30, p.stats.reb) / 60, 2.2));
+
+    // 助攻權重：控球後衛自然主導助攻；中鋒僅 Jokic 型奇才或頂級組織長人(play>=84)才有高助攻
+    let posAstM = POS_AST_MULT[p.pos] || 0.9;
+    if (uk === 'jokic' || uk === 'magic') posAstM = 2.45;
+    else if ((p.pos === 'C' || p.pos === 'PF') && p.stats.play >= 84) posAstM = 1.55;
+    else if ((p.pos === 'C' || p.pos === 'PF') && p.stats.play >= 78) posAstM = 0.85;
+    else if (p.pos === 'SF' && p.stats.play >= 82) posAstM = 1.55;
+    const optAstM = optsMap.first === p.id ? 1.15 : optsMap.second === p.id ? 1.06 : 0.95;
+    const astW = Math.max(0.05, e.min * posAstM * optAstM * Math.pow(Math.max(30, p.stats.play) / 58, 2.4) * (0.8 + p.stats.iq / 250));
+
+    const stlW = Math.max(0.05, e.min * Math.pow(Math.max(30, p.stats.steal) / 58, 2.0) * (p.pos === 'PG' || p.pos === 'SG' || p.pos === 'SF' ? 1.25 : 0.78));
+    const blkPosM = p.pos === 'C' ? 2.5 : p.pos === 'PF' ? 1.7 : p.pos === 'SF' ? 0.85 : 0.32;
+    const blkW = Math.max(0.02, e.min * blkPosM * Math.pow(Math.max(30, p.stats.rimDef) / 58, 2.1) * (uk === 'wemby' || uk === 'hakeem' ? 1.6 : 1.0));
+
+    return {
+      ...e,
+      effU, shootW, rebW, astW, stlW, blkW,
+      box: { id: p.id, name: p.name, pos: p.pos, min: Math.round(e.min), minExact: e.min, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, pm: 0 }
+    };
+  });
+}
+
+function createMatchSession(teamA, teamB, opts = {}) {
   ensureTeamIntegrity(teamA);
   ensureTeamIntegrity(teamB);
   const evalA = evaluateLineup(teamA);
   const evalB = evaluateLineup(teamB);
   const physMatch = calcMatchupPhysEdge(evalA, evalB);
 
-  // 高斯常態波動（模擬單場三分手感、背靠背、吹判尺度），讓 82 場強隊約 55~64 勝、弱隊約 17~26 勝
   const homeBonus = opts.homeA ? (teamA.id === 'user' ? 1.8 + G.facilities.arena * 0.6 : 2.2) : 0;
   const isHighStakes = !!(opts.isPlayoff || opts.clutchBoostA || opts.clutchBoostB);
-  let pA = evalA.power - (evalB.defAura || 0) + (isHighStakes ? (evalA.clutchAura || 0) : 0) + physMatch.totalEdge + homeBonus + (opts.clutchBoostA || 0) + gaussNoise(6.5);
-  let pB = evalB.power - (evalA.defAura || 0) + (isHighStakes ? (evalB.clutchAura || 0) : 0) + (opts.clutchBoostB || 0) + gaussNoise(6.5);
-  if (Math.abs(pA - pB) < 0.05) pA += 0.2;
+  const basePowA = evalA.power - (evalB.defAura || 0) + (isHighStakes ? (evalA.clutchAura || 0) : 0) + physMatch.totalEdge + homeBonus + (opts.clutchBoostA || 0) + gaussNoise(3.4);
+  const basePowB = evalB.power - (evalA.defAura || 0) + (isHighStakes ? (evalB.clutchAura || 0) : 0) + (opts.clutchBoostB || 0) + gaussNoise(3.4);
 
-  const winA = pA > pB;
-  const diff = Math.max(1, Math.min(32, Math.round(Math.abs(pA - pB) * 1.35 + rand(1, 4))));
-  const baseScore = rand(102, 118);
-  const scoreA = winA ? baseScore + Math.ceil(diff / 2) : baseScore - Math.floor(diff / 2);
-  const scoreB = winA ? scoreA - diff : scoreA + diff;
+  const entriesA = buildTeamMatchEntries(teamA, 0, physMatch);
+  const entriesB = buildTeamMatchEntries(teamB, 1, physMatch);
+  const recordDetail = !!(opts.recordBox || teamA.id === 'user' || teamB.id === 'user');
 
-  const needBox = opts.recordBox || teamA.id === 'user' || teamB.id === 'user';
+  return {
+    teamA, teamB, opts,
+    evalA, evalB, physMatch,
+    basePowA, basePowB,
+    clutchBonusA: 0, clutchBonusB: 0,
+    entriesA, entriesB,
+    recordDetail,
+    scoreA: 0, scoreB: 0,
+    qScoresA: [0, 0, 0, 0],
+    qScoresB: [0, 0, 0, 0],
+    quarter: 1,       // 1..4, 5=OT1, 6=OT2...
+    possInQ: 0,       // 0..47 (24 per team per quarter; 10 per team in OT)
+    possPerQ: 48,
+    leadHistory: recordDetail ? [{ q: 1, diff: 0 }] : [],
+    biggestLeadA: 0,
+    biggestLeadB: 0,
+    timesTied: 0,
+    leadChanges: 0,
+    lastLeader: 0,    // 1=A, -1=B, 0=none
+    curRunTeam: 0,
+    curRunPts: 0,
+    longestRun: 0,
+    longestRunTeam: '',
+    pbp: []
+  };
+}
+
+function simOnePossession(sess, offenseIsA) {
+  const offEntries = offenseIsA ? sess.entriesA : sess.entriesB;
+  const defEntries = offenseIsA ? sess.entriesB : sess.entriesA;
+  const offTm = offenseIsA ? sess.teamA : sess.teamB;
+  const powOff = offenseIsA ? (sess.basePowA + sess.clutchBonusA) : (sess.basePowB + sess.clutchBonusB);
+  const powDef = offenseIsA ? (sess.basePowB + sess.clutchBonusB) : (sess.basePowA + sess.clutchBonusA);
+  const netEdge = clampF((powOff - powDef) * 0.0045, -0.09, 0.09);
+
+  // 1) 挑選本回合進攻終結者
+  const shooterE = weightedPick(offEntries, e => e.shootW);
+  const p = shooterE.p;
+  const uk = p.unicornKey || '';
+  const qIdx = sess.quarter - 1;
+  while (sess.qScoresA.length <= qIdx) { sess.qScoresA.push(0); sess.qScoresB.push(0); }
+
+  let ptsScored = 0;
+  let playDesc = '';
+
+  // 2) 失誤判定 (~12.5%)
+  const tovProb = clampF(0.13 - (p.stats.iq - 70) * 0.0012 - netEdge * 0.25, 0.07, 0.19);
+  if (Math.random() < tovProb) {
+    shooterE.box.tov++;
+    if (Math.random() < 0.56) {
+      const stealer = weightedPick(defEntries, e => e.stlW);
+      stealer.box.stl++;
+      if (sess.recordDetail && sess.quarter >= 4) playDesc = `${stealer.p.name} 抄截 ${p.name}！`;
+    } else if (sess.recordDetail && sess.quarter >= 4) {
+      playDesc = `${p.name} 發生失誤`;
+    }
+  } else {
+    // 3) 決定出手類型（三分 vs 兩分）與犯規罰球
+    const threeProp = uk === 'shaq' ? 0 : clampF((p.stats.three - 38) / 108 + (uk === 'curry' ? 0.16 : 0), 0.03, 0.66);
+    const isThree = Math.random() < threeProp;
+    const foulProb = isThree ? 0.025 : clampF(0.12 + (p.stats.fin - 70) * 0.002 + (uk === 'shaq' ? 0.08 : 0), 0.07, 0.26);
+
+    if (Math.random() < foulProb) {
+      const numFt = isThree ? 3 : 2;
+      const ftRate = uk === 'shaq' ? 0.55 : uk === 'curry' ? 0.92 : clampF(0.64 + (p.stats.mid - 55) * 0.0052, 0.56, 0.93);
+      let made = 0;
+      for (let f = 0; f < numFt; f++) {
+        shooterE.box.fta++;
+        if (Math.random() < ftRate) { shooterE.box.ftm++; made++; }
+      }
+      ptsScored = made;
+      shooterE.box.pts += made;
+      if (sess.recordDetail && sess.quarter >= 4) playDesc = `${p.name} 站上罰球線 ${numFt} 罰 ${made} 中`;
+      if (made < numFt && Math.random() < 0.88) {
+        const rebber = weightedPick(defEntries, e => e.rebW);
+        rebber.box.reb++;
+      }
+    } else {
+      // 正常出手
+      shooterE.box.fga++;
+      if (isThree) shooterE.box.tpa++;
+
+      // 阻攻判定
+      const blkProb = isThree ? 0.012 : clampF(0.065 - (p.stats.fin - 72) * 0.001, 0.03, 0.11);
+      if (Math.random() < blkProb) {
+        const blocker = weightedPick(defEntries, e => e.blkW);
+        blocker.box.blk++;
+        const rebber = weightedPick(Math.random() < 0.72 ? defEntries : offEntries, e => e.rebW);
+        rebber.box.reb++;
+        if (sess.recordDetail && sess.quarter >= 4) playDesc = `${blocker.p.name} 送給 ${p.name} 一記火鍋！`;
+      } else {
+        const baseMake = isThree
+          ? clampF(0.28 + (p.stats.three - 58) * 0.0040 + (uk === 'curry' ? 0.045 : 0) + netEdge * 0.65, 0.20, 0.52)
+          : clampF(0.45 + ((p.stats.fin * 0.65 + p.stats.mid * 0.35) - 65) * 0.0042 + (uk === 'shaq' ? 0.07 : 0) + netEdge * 0.85, 0.36, 0.68);
+
+        if (Math.random() < baseMake) {
+          shooterE.box.fgm++;
+          if (isThree) shooterE.box.tpm++;
+          ptsScored = isThree ? 3 : 2;
+          shooterE.box.pts += ptsScored;
+
+          // 助攻判定（三分約 80% 來自助攻、兩分約 55% 來自助攻）
+          let astName = '';
+          const astChance = isThree ? 0.80 : 0.55;
+          const teammates = offEntries.filter(e => e.p.id !== p.id);
+          if (teammates.length > 0 && Math.random() < astChance) {
+            const assister = weightedPick(teammates, e => e.astW);
+            assister.box.ast++;
+            astName = assister.p.name;
+          }
+          if (sess.recordDetail && sess.quarter >= 4) {
+            playDesc = `${p.name} ${isThree ? '飆進三分球！' : '切入得分'}${astName ? `（${astName} 助攻）` : ''}`;
+          }
+        } else {
+          // 投籃不進 → 爭搶籃板（防守籃板 76% / 進攻籃板 24%）
+          const rebPool = Math.random() < 0.76 ? defEntries : offEntries;
+          const rebber = weightedPick(rebPool, e => e.rebW);
+          rebber.box.reb++;
+        }
+      }
+    }
+  }
+
+  // 4) 更新比分、單節比分、Lead Tracker 與攻勢統計
+  if (ptsScored > 0) {
+    if (offenseIsA) {
+      sess.scoreA += ptsScored;
+      sess.qScoresA[qIdx] += ptsScored;
+    } else {
+      sess.scoreB += ptsScored;
+      sess.qScoresB[qIdx] += ptsScored;
+    }
+
+    // Longest Run 追蹤
+    const scoringTeamCode = offenseIsA ? 1 : -1;
+    if (sess.curRunTeam === scoringTeamCode) {
+      sess.curRunPts += ptsScored;
+    } else {
+      sess.curRunTeam = scoringTeamCode;
+      sess.curRunPts = ptsScored;
+    }
+    if (sess.curRunPts > sess.longestRun) {
+      sess.longestRun = sess.curRunPts;
+      sess.longestRunTeam = offTm.abbr;
+    }
+
+    const diff = sess.scoreA - sess.scoreB;
+    if (diff > sess.biggestLeadA) sess.biggestLeadA = diff;
+    if (-diff > sess.biggestLeadB) sess.biggestLeadB = -diff;
+
+    if (diff === 0) {
+      sess.timesTied++;
+    } else {
+      const curLeader = diff > 0 ? 1 : -1;
+      if (sess.lastLeader !== 0 && sess.lastLeader !== curLeader) sess.leadChanges++;
+      sess.lastLeader = curLeader;
+    }
+  }
+
+  if (sess.recordDetail) {
+    sess.leadHistory.push({ q: sess.quarter, diff: sess.scoreA - sess.scoreB });
+    if (playDesc && sess.quarter >= 4) {
+      const remPoss = Math.max(0, (sess.quarter <= 4 ? sess.possPerQ : 20) - sess.possInQ - 1);
+      const totalSec = sess.quarter <= 4 ? Math.round((remPoss / sess.possPerQ) * 720) : Math.round((remPoss / 20) * 300);
+      const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const ss = String(totalSec % 60).padStart(2, '0');
+      const qTag = sess.quarter <= 4 ? `Q${sess.quarter}` : `OT${sess.quarter - 4}`;
+      sess.pbp.push(`${qTag} ${mm}:${ss}｜${playDesc} (${sess.scoreA}:${sess.scoreB})`);
+    }
+  }
+}
+
+function runMatchToPoint(sess, stopAtQ4Clutch = false) {
+  // 跑完 Q1 ~ Q4（若 stopAtQ4Clutch=true，會在 Q4 剩餘約 1:45 時暫停檢查是否緊咬）
+  while (sess.quarter <= 4) {
+    const targetPoss = (stopAtQ4Clutch && sess.quarter === 4) ? 40 : sess.possPerQ;
+    while (sess.possInQ < targetPoss) {
+      simOnePossession(sess, sess.possInQ % 2 === 0);
+      sess.possInQ++;
+    }
+    if (stopAtQ4Clutch && sess.quarter === 4 && sess.possInQ === 40) {
+      return; // 暫停於 Q4 剩餘 ~1:45 檢查關鍵時刻！
+    }
+    sess.quarter++;
+    sess.possInQ = 0;
+  }
+
+  // 若四節打完平手，進入 5 分鐘延長賽（每隊 10 回合 = 20 回合）直到分出勝負！
+  while (sess.scoreA === sess.scoreB && sess.quarter <= 8) {
+    const otPoss = 20;
+    while (sess.possInQ < otPoss) {
+      simOnePossession(sess, sess.possInQ % 2 === 0);
+      sess.possInQ++;
+    }
+    if (sess.scoreA === sess.scoreB) {
+      sess.quarter++;
+      sess.possInQ = 0;
+    }
+  }
+  // 極端保護：若 4OT 仍平手則絕殺 2 分分勝負
+  if (sess.scoreA === sess.scoreB) {
+    const aWins = Math.random() < 0.5;
+    const qIdx = sess.qScoresA.length - 1;
+    if (aWins) { sess.scoreA += 2; sess.qScoresA[qIdx] += 2; sess.entriesA[0].box.pts += 2; sess.entriesA[0].box.fgm++; sess.entriesA[0].box.fga++; }
+    else { sess.scoreB += 2; sess.qScoresB[qIdx] += 2; sess.entriesB[0].box.pts += 2; sess.entriesB[0].box.fgm++; sess.entriesB[0].box.fga++; }
+    if (sess.recordDetail) sess.leadHistory.push({ q: sess.quarter, diff: sess.scoreA - sess.scoreB });
+  }
+}
+
+function finalizeMatchSession(sess) {
+  const { teamA, teamB, scoreA, scoreB, entriesA, entriesB, physMatch, recordDetail } = sess;
+  const winA = scoreA > scoreB;
+  const diff = Math.abs(scoreA - scoreB);
+  const otCount = Math.max(0, sess.qScoresA.length - 4);
   const boxA = [], boxB = [];
 
   [teamA, teamB].forEach((tm, idx) => {
     const sc = idx === 0 ? scoreA : scoreB;
     const oppSc = idx === 0 ? scoreB : scoreA;
     const margin = sc - oppSc;
+    const entries = idx === 0 ? entriesA : entriesB;
     const boxArr = idx === 0 ? boxA : boxB;
 
     tm.teamStats.gp += 1; tm.teamStats.ptsFor += sc; tm.teamStats.ptsAg += oppSc;
-
-    const active = tm.roster.filter(p => !p.stashed && !p.gleague && !p.loaned && p.injury === 0);
-    const entries = active.map(p => {
-      const pct = getPlayerRotSum(tm, p.id);
-      let pEdge = 0;
-      if (pct > 0) {
-        POSITIONS.forEach(pos => {
-          const pp = tm.rotation[p.id]?.[pos] || 0;
-          if (pp > 0) pEdge += (idx === 0 ? physMatch.posEdgesA[pos] : -physMatch.posEdgesA[pos]) * (pp / pct);
-        });
-      }
-      return { p, pct, min: Math.round(pct * 0.48 * 10) / 10, pEdge };
-    }).filter(e => e.min > 0);
-
-    if (entries.length === 0) {
-      autoBuildRotation(tm);
-      active.forEach(p => {
-        const pct = getPlayerRotSum(tm, p.id);
-        if (pct > 0) entries.push({ p, pct, min: Math.round(pct * 0.48 * 10) / 10, pEdge: 0 });
-      });
-    }
-
-    const optsMap = tm.scoringOptions || {};
-    const getEffUsage = (p) => {
-      let u = p.usage;
-      if (optsMap.first === p.id) u *= 1.32;
-      else if (optsMap.second === p.id) u *= 1.15;
-      else if (optsMap.third === p.id) u *= 1.05;
-      else u *= 0.86;
-      if (tm.direction === 'develop' && tm.groomId === p.id) u *= 1.12;
-      return u;
-    };
-    const totalWeight = entries.reduce((s, e) => s + e.min * getEffUsage(e.p), 0) || 1000;
     let teamReb = 0, teamAst = 0, teamTpm = 0, teamTpa = 0;
 
-    entries.forEach(({ p, pct, min, pEdge }) => {
-      const effU = getEffUsage(p);
-      const share = (min * effU) / totalWeight;
-      const minScale = min / 32;
-      const ptsExp = Math.max(0, sc * share + (pEdge * 1.1 + (p.formMod || 0) * 0.9) * Math.min(1.2, minScale));
-      const pts = sampleStatCount(ptsExp, 0.36);
-      const uk = p.unicornKey || '';
-      const threeProp = uk === 'shaq' ? 0 : clampF((p.stats.three - 42) / 100 + (uk === 'curry' ? 0.16 : 0), 0.04, 0.68);
-      const effDiv = 1.02 + (p.stats.fin + p.stats.three - 140) * 0.004 + (uk === 'curry' || uk === 'kd' || uk === 'shaq' ? 0.07 : 0);
-      const fgaExp = pts > 0 ? (pts / effDiv) * 0.92 : (minScale * 2.2);
-      const estFga = Math.max(Math.ceil(pts / 2.25), sampleStatCount(fgaExp, 0.28));
-      const tpa = uk === 'shaq' ? 0 : Math.min(estFga, sampleStatCount(estFga * threeProp, 0.35));
-      const tpRate = clampF(0.24 + (p.stats.three - 55) * 0.0045 + (uk === 'curry' ? 0.04 : 0) + (Math.random() - 0.5) * 0.14, 0.15, 0.62);
-      const tpm = Math.min(tpa, Math.round(tpa * tpRate));
-      const ftaExp = (pts * 0.24) * (0.6 + p.stats.fin / 160) + (uk === 'shaq' ? 4.0 * minScale : 0);
-      const fta = sampleStatCount(ftaExp, 0.45);
-      const ftRate = uk === 'shaq' ? clampF(0.55 + (Math.random() - 0.5) * 0.12, 0.45, 0.66) : uk === 'curry' ? clampF(0.91 + (Math.random() - 0.5) * 0.05, 0.85, 0.97) : clampF(0.62 + (p.stats.mid - 55) * 0.0055, 0.55, 0.94);
-      const ftm = Math.min(fta, Math.round(fta * ftRate));
-      const remPts = Math.max(0, pts - tpm * 3 - ftm);
-      const twoM = Math.min(estFga - tpa, Math.round(remPts / 2));
-      const fgm = Math.min(estFga, twoM + tpm);
-      const actualPts = twoM * 2 + tpm * 3 + ftm;
-
-      const rebExp = Math.max(0.05, (p.stats.reb / 13.5 + pEdge * 0.45) * minScale);
-      const reb = sampleStatCount(rebExp, 0.42);
-      const optAstMult = (optsMap.first === p.id ? 1.18 : optsMap.second === p.id ? 1.08 : 0.95) * (uk === 'jokic' || uk === 'magic' ? 1.18 : 1.0);
-      const astExp = Math.max(0.05, (p.stats.play / 16.5) * minScale * optAstMult);
-      const ast = sampleStatCount(astExp, 0.45);
-      const stlExp = Math.max(0.02, ((p.stats.steal - 44) / 26) * minScale);
-      const stl = sampleStatCount(stlExp, 0.6);
-      const blkExp = Math.max(0.01, (((p.stats.rimDef - 46) / 26 + Math.max(0, (p.wingspan - 202) / 34)) * 0.75 + (uk === 'wemby' || uk === 'hakeem' ? 1.1 : 0)) * minScale);
-      const blk = sampleStatCount(blkExp, 0.6);
-      const tovExp = Math.max(0.03, (p.usage / 15.5) * minScale * (1.28 - p.stats.iq / 150));
-      const tov = sampleStatCount(tovExp, 0.5);
-      const pmNoise = Math.round((Math.random() + Math.random() - 1) * 4 * Math.sqrt(Math.max(0.1, minScale)));
-      const pm = Math.round(margin * (min / 48) + pEdge * 0.9 * Math.min(1.2, minScale) + pmNoise);
+    entries.forEach(e => {
+      const p = e.p, b = e.box;
+      const minPlayed = Math.round((e.min * (1 + otCount * 0.104)) * 10) / 10;
+      const minScale = minPlayed / 32;
+      const pmNoise = Math.round((Math.random() + Math.random() - 1) * 3.5 * Math.sqrt(Math.max(0.1, minScale)));
+      b.min = Math.round(minPlayed);
+      b.pm = Math.round(margin * (minPlayed / (48 + otCount * 5)) + e.pEdge * 0.8 * Math.min(1.2, minScale) + pmNoise);
 
       const s = p.seasonStats;
-      s.gp += 1; s.min += min; s.pts += actualPts; s.reb += reb; s.ast += ast;
-      s.stl += stl; s.blk += blk; s.tov += tov;
-      s.fgm += fgm; s.fga += estFga; s.tpm += tpm; s.tpa += tpa; s.ftm += ftm; s.fta += fta;
-      s.pm += pm; s.defImp += pEdge;
-      p.career.gp += 1; p.career.pts += actualPts; p.career.reb += reb; p.career.ast += ast;
+      s.gp += 1; s.min += minPlayed; s.pts += b.pts; s.reb += b.reb; s.ast += b.ast;
+      s.stl += b.stl; s.blk += b.blk; s.tov += b.tov;
+      s.fgm += b.fgm; s.fga += b.fga; s.tpm += b.tpm; s.tpa += b.tpa; s.ftm += b.ftm; s.fta += b.fta;
+      s.pm += b.pm; s.defImp += e.pEdge;
+      p.career.gp += 1; p.career.pts += b.pts; p.career.reb += b.reb; p.career.ast += b.ast;
 
-      teamReb += reb; teamAst += ast; teamTpm += tpm; teamTpa += tpa;
-      if (needBox) boxArr.push({ id: p.id, name: p.name, pos: p.pos, min: Math.round(min), pts: actualPts, reb, ast, stl, blk, fgm, fga: estFga, tpm, tpa, pm, _p: p });
+      teamReb += b.reb; teamAst += b.ast; teamTpm += b.tpm; teamTpa += b.tpa;
+      if (recordDetail) boxArr.push({ id: b.id, name: b.name, pos: b.pos, min: b.min, pts: b.pts, reb: b.reb, ast: b.ast, stl: b.stl, blk: b.blk, fgm: b.fgm, fga: b.fga, tpm: b.tpm, tpa: b.tpa, pm: b.pm });
 
       if (tm.id === 'user') {
-        const fatAdd = Math.round(pct * 0.08) - G.staff.medical + (pct > 85 ? 5 : 0);
+        const fatAdd = Math.round(e.pct * 0.08) - G.staff.medical + (e.pct > 85 ? 5 : 0) + otCount * 3;
         p.fatigue = clamp(p.fatigue + Math.max(0, fatAdd), 0, 100);
         if (p.fatigue > 84 && Math.random() < Math.max(0.01, 0.08 - G.facilities.sportSci * 0.012)) {
           p.injury = rand(2, 5);
           addNews('傷病事件', `傷病警報：${tm.name} ${p.name} 預計缺陣 ${p.injury} 場`, `疲勞累積至 ${p.fatigue}%，建議降低上場比例。`, tm.id, p.id);
         }
       }
-      if (actualPts >= 42 && (tm.id === 'user' || Math.random() < 0.08)) {
-        addNews('聯盟焦點', `🔥 狂轟 ${actualPts} 分！${tm.name} ${p.name} 宰制全場`, `${fgm}/${estFga} 投籃、${reb} 籃板 ${ast} 助攻！`, tm.id, p.id);
+      if (b.pts >= 42 && (tm.id === 'user' || Math.random() < 0.08)) {
+        addNews('聯盟焦點', `🔥 狂轟 ${b.pts} 分！${tm.name} ${p.name} 宰制全場`, `${b.fgm}/${b.fga} 投籃、${b.reb} 籃板 ${b.ast} 助攻！`, tm.id, p.id);
       }
     });
-
-    if (needBox && boxArr.length > 0) {
-      let sumPts = boxArr.reduce((acc, r) => acc + r.pts, 0);
-      let delta = sc - sumPts, guard = 0;
-      const byMin = [...boxArr].sort((a, b) => b.min - a.min);
-      while (delta !== 0 && guard < 40) {
-        const row = byMin[guard % byMin.length];
-        if (delta > 0) {
-          const add = delta >= 2 ? 2 : 1;
-          row.pts += add;
-          if (add === 2) { row.fgm += 1; row.fga += 1; row._p.seasonStats.fgm += 1; row._p.seasonStats.fga += 1; }
-          else { row._p.seasonStats.ftm += 1; row._p.seasonStats.fta += 1; }
-          row._p.seasonStats.pts += add; row._p.career.pts += add; delta -= add;
-        } else if (delta < 0 && row.pts >= 2 && row.fgm > row.tpm) {
-          const sub = (delta <= -2 && row.pts >= 2) ? 2 : 1;
-          row.pts -= sub;
-          if (sub === 2) { row.fgm -= 1; row._p.seasonStats.fgm = Math.max(0, row._p.seasonStats.fgm - 1); }
-          else { row._p.seasonStats.ftm = Math.max(0, row._p.seasonStats.ftm - 1); }
-          row._p.seasonStats.pts = Math.max(0, row._p.seasonStats.pts - sub); row._p.career.pts = Math.max(0, row._p.career.pts - sub); delta += sub;
-        }
-        guard++;
-      }
-      boxArr.forEach(r => delete r._p);
-    }
 
     tm.teamStats.reb += teamReb; tm.teamStats.ast += teamAst; tm.teamStats.tpm += teamTpm; tm.teamStats.tpa += teamTpa;
 
@@ -1938,16 +2193,39 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       if (p.fatigue > 0 && tm.id === 'user' && getPlayerRotSum(tm, p.id) <= 20) p.fatigue = Math.max(0, p.fatigue - 12);
       if (p.gleague || p.loaned) {
         if (Math.random() < 0.12 && p.ovr < p.truePot) {
-          const k = pick(Object.keys(p.stats));
-          if (k !== 'size') p.stats[k] = clamp(p.stats[k] + 1, 32, 98);
-          p.ovr = calcOvr(p.stats, p);
+          const caps = p.statCaps || {};
+          const growable = Object.keys(p.stats).filter(k => k !== 'size' && p.stats[k] < (caps[k] ?? 96));
+          if (growable.length > 0) {
+            const k = pick(growable);
+            p.stats[k] = clamp(p.stats[k] + 1, 32, caps[k] ?? 96);
+            p.ovr = calcOvr(p.stats, p);
+          }
         }
       }
     });
   });
 
-  if (needBox) { boxA.sort((a, b) => b.pts - a.pts); boxB.sort((a, b) => b.pts - a.pts); }
-  return { winA, scoreA, scoreB, diff, physEdge: physMatch.totalEdge, physNote: physMatch.bigHighlight, boxA, boxB };
+  if (recordDetail) { boxA.sort((a, b) => b.pts - a.pts); boxB.sort((a, b) => b.pts - a.pts); }
+
+  return {
+    winA, scoreA, scoreB, diff,
+    qScoresA: sess.qScoresA, qScoresB: sess.qScoresB,
+    leadHistory: sess.leadHistory,
+    biggestLeadA: sess.biggestLeadA, biggestLeadB: sess.biggestLeadB,
+    timesTied: sess.timesTied, leadChanges: sess.leadChanges,
+    longestRun: sess.longestRun, longestRunTeam: sess.longestRunTeam,
+    pbp: sess.pbp.slice(-18),
+    abbrA: teamA.abbr, abbrB: teamB.abbr,
+    colorA: teamA.color, colorB: teamB.color,
+    physEdge: physMatch.totalEdge, physNote: physMatch.bigHighlight,
+    boxA, boxB
+  };
+}
+
+function simSingleMatch(teamA, teamB, opts = {}) {
+  const sess = createMatchSession(teamA, teamB, opts);
+  runMatchToPoint(sess, false);
+  return finalizeMatchSession(sess);
 }
 
 function advanceGame(withClutchCheck = true) {
@@ -1955,44 +2233,60 @@ function advanceGame(withClutchCheck = true) {
   const user = getUserTeam();
   const sameTier = G.teams.filter(t => t.tier === user.tier && t.id !== 'user');
   const opp = pick(sameTier);
-  const evalU = evaluateLineup(user), evalO = evaluateLineup(opp);
-  if (withClutchCheck && Math.abs(evalU.power - evalO.power) <= 5.5 && Math.random() < 0.45) {
-    openClutchModal(opp);
-    return;
+
+  const sess = createMatchSession(user, opp, { homeA: G.gameNum % 2 === 0, recordBox: true });
+  if (withClutchCheck) {
+    // 真正逐球模擬到第 4 節剩餘約 1:45！只有真的打到分差 6 分以內才觸發關鍵時刻！
+    runMatchToPoint(sess, true);
+    if (Math.abs(sess.scoreA - sess.scoreB) <= 6) {
+      liveClutchSession = { sess, opp };
+      openClutchModal(sess, opp);
+      return;
+    }
   }
-  finishRound(opp, 0, true);
+  runMatchToPoint(sess, false);
+  const res = finalizeMatchSession(sess);
+  finishRound(opp, 0, true, res);
 }
 
 function fastSimGames(count) {
   for (let i = 0; i < count && G.phase === 'regular'; i++) {
     const user = getUserTeam();
     const opp = pick(G.teams.filter(t => t.tier === user.tier && t.id !== 'user'));
-    finishRound(opp, 0, i === count - 1);
+    finishRound(opp, 0, i === count - 1, null);
   }
   saveGame();
   render();
 }
 
-function openClutchModal(opp) {
+function openClutchModal(sess, opp) {
   const user = getUserTeam();
-  const uScore = rand(98, 110), oScore = uScore + rand(-2, 3);
   openModal(`
     <div style="text-align:center">
-      <span class="pill gold">⚡ 關鍵時刻 CLUTCH TIME • 剩餘 01:42</span>
-      <h3 style="margin:10px 0 4px">${user.name} ${uScore} : ${oScore} ${opp.name}</h3>
-      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">最後兩分鐘分差緊咬，請下達關鍵攻防戰術：</p>
+      <span class="pill gold">⚡ 關鍵時刻 CLUTCH TIME • 第 4 節剩餘 01:45</span>
+      <h3 style="margin:10px 0 6px">${user.name} <span style="color:var(--gold)">${sess.scoreA} : ${sess.scoreB}</span> ${opp.name}</h3>
+      <div style="font-size:11px;color:var(--cyan);margin-bottom:8px">
+        單節比分：Q1 (${sess.qScoresA[0]}-${sess.qScoresB[0]}) • Q2 (${sess.qScoresA[1]}-${sess.qScoresB[1]}) • Q3 (${sess.qScoresA[2]}-${sess.qScoresB[2]}) • Q4 (${sess.qScoresA[3]}-${sess.qScoresB[3]})
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:0 0 12px">最後 8 回合分差緊咬，將從目前比分接續逐球模擬至終場（平手進延長賽）：</p>
     </div>
     <div class="card">
-      <button class="btn btn-block" style="margin-bottom:8px" onclick="resolveClutch('${opp.id}', 4)">🎯 王牌單打＋拉開外線空間</button>
-      <button class="btn btn-sec btn-block" style="margin-bottom:8px" onclick="resolveClutch('${opp.id}', 3)">🛡️ 全員換防死守＋抓反擊</button>
-      <button class="btn btn-sec btn-block" onclick="resolveClutch('${opp.id}', 3)">🧠 高位擋拆錯位點名</button>
+      <button class="btn btn-block" style="margin-bottom:8px" onclick="resolveClutch(4.5)">🎯 王牌單打＋拉開外線空間（關鍵進攻強化）</button>
+      <button class="btn btn-sec btn-block" style="margin-bottom:8px" onclick="resolveClutch(3.8)">🛡️ 全員換防死守＋抓反擊（關鍵防守強化）</button>
+      <button class="btn btn-sec btn-block" onclick="resolveClutch(3.5)">🧠 高位擋拆錯位點名（穩定製造罰球）</button>
     </div>
   `);
 }
 
-function resolveClutch(oppId, boost) {
+function resolveClutch(boost) {
   closeModal();
-  finishRound(getTeamById(oppId), boost, true);
+  if (!liveClutchSession) return;
+  const { sess, opp } = liveClutchSession;
+  liveClutchSession = null;
+  sess.clutchBonusA = boost;
+  runMatchToPoint(sess, false);
+  const res = finalizeMatchSession(sess);
+  finishRound(opp, boost, true, res);
 }
 
 // ===== Contract Extensions, Untouchables & AI Trade Inbox Engine =====
@@ -2280,12 +2574,16 @@ function runInSeasonProgression() {
         const oldOvr = p.ovr;
         // 25% of growth events are a true "Mid-Season Breakout" (調整到位大爆發!)
         const isBreakout = Math.random() < (p.devTrait === '爆發波動型' ? 0.38 : 0.24);
+        const caps = p.statCaps || {};
+        const growable = keysPool.filter(k => p.stats[k] < (caps[k] ?? 96));
         const numStats = isBreakout ? 3 : 1;
         const boosted = [];
-        for (let i = 0; i < numStats; i++) {
-          const k = pick(keysPool);
+        for (let i = 0; i < numStats && growable.length > 0; i++) {
+          // 剩餘潛力空間越大的項目越容易成長
+          const k = weightedPick(growable, kk => Math.max(1, (caps[kk] ?? 96) - p.stats[kk]));
+          const capVal = caps[k] ?? 96;
           const inc = isBreakout ? rand(1, 2) : 1;
-          p.stats[k] = clamp(p.stats[k] + inc, 32, 99);
+          p.stats[k] = clamp(p.stats[k] + inc, 32, capVal);
           boosted.push(k);
         }
         p.ovr = calcOvr(p.stats, p);
@@ -2323,8 +2621,12 @@ function runInSeasonProgression() {
         const bestKey = teachable[0];
         if (mentor.stats[bestKey] > mentee.stats[bestKey]) {
           const oldOvr = mentee.ovr;
-          mentee.stats[bestKey] = clamp(mentee.stats[bestKey] + 1, 32, 99);
-          mentee.stats.iq = clamp(mentee.stats.iq + 1, 32, 99);
+          const mCaps = mentee.statCaps || {};
+          const bkCap = Math.max(mCaps[bestKey] ?? 96, mentee.stats[bestKey] + (Math.random() < 0.3 ? 1 : 0));
+          const iqCap = Math.max(mCaps.iq ?? 96, mentee.stats.iq + (Math.random() < 0.3 ? 1 : 0));
+          if (mentee.statCaps) { mentee.statCaps[bestKey] = bkCap; mentee.statCaps.iq = iqCap; }
+          mentee.stats[bestKey] = clamp(mentee.stats[bestKey] + 1, 32, bkCap);
+          mentee.stats.iq = clamp(mentee.stats.iq + 1, 32, iqCap);
           if (!mentee.badge && mentor.badge && Math.random() < 0.35) mentee.badge = mentor.badge;
           mentee.ovr = calcOvr(mentee.stats, mentee);
           addNews('聯盟焦點', `🎓 導師傳承：${mentor.name} 指導 ${mentee.name} 收到成效`,
@@ -2335,9 +2637,9 @@ function runInSeasonProgression() {
   });
 }
 
-function finishRound(opp, clutchBoost, shouldRender = true) {
+function finishRound(opp, clutchBoost, shouldRender = true, precomputedRes = null) {
   const user = getUserTeam();
-  const res = simSingleMatch(user, opp, { homeA: G.gameNum % 2 === 0, clutchBoostA: clutchBoost, recordBox: true });
+  const res = precomputedRes || simSingleMatch(user, opp, { homeA: G.gameNum % 2 === 0, clutchBoostA: clutchBoost, recordBox: true });
   if (res.winA) { user.wins++; opp.losses++; G.gmStats.wins++; }
   else { user.losses++; opp.wins++; G.gmStats.losses++; }
 
@@ -2358,7 +2660,14 @@ function finishRound(opp, clutchBoost, shouldRender = true) {
   const logEntry = {
     id: 'g_' + G.season + '_' + G.gameNum, season: G.season, gameNum: G.gameNum,
     userName: user.name, oppId: opp.id, oppName: opp.name,
+    abbrA: user.abbr, abbrB: opp.abbr, colorA: user.color, colorB: opp.color,
     scoreA: res.scoreA, scoreB: res.scoreB, win: res.winA,
+    qScoresA: res.qScoresA, qScoresB: res.qScoresB,
+    leadHistory: res.leadHistory,
+    biggestLeadA: res.biggestLeadA, biggestLeadB: res.biggestLeadB,
+    timesTied: res.timesTied, leadChanges: res.leadChanges,
+    longestRun: res.longestRun, longestRunTeam: res.longestRunTeam,
+    pbp: res.pbp,
     physEdge: res.physEdge, physNote: res.physNote, boxA: res.boxA, boxB: res.boxB
   };
   G.lastBox = logEntry;
@@ -2410,9 +2719,86 @@ function finishRound(opp, clutchBoost, shouldRender = true) {
   if (shouldRender) { saveGame(); render(); }
 }
 
+function renderLeadTrackerSvg(g) {
+  const hist = g.leadHistory;
+  if (!hist || hist.length < 2) return '';
+  const W = 340, H = 132, padL = 26, padR = 8, padT = 14, padB = 18;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const midY = padT + plotH / 2;
+  const maxAbs = Math.max(20, ...hist.map(pt => Math.abs(pt.diff)));
+  const maxScale = Math.ceil(maxAbs / 5) * 5;
+  const yOf = (val) => midY - (val / maxScale) * (plotH / 2);
+  const colA = g.colorA || '#f59e0b';
+  const colB = (g.colorB && g.colorB !== colA) ? g.colorB : '#ec4899';
+
+  const n = hist.length;
+  const barW = Math.max(1.2, plotW / n);
+  let rects = '';
+  for (let i = 0; i < n; i++) {
+    const d = hist[i].diff;
+    if (d === 0) continue;
+    const x = padL + (i / n) * plotW;
+    const y = d > 0 ? yOf(d) : midY;
+    const bh = Math.max(1, Math.abs(yOf(d) - midY));
+    rects += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(barW + 0.35).toFixed(1)}" height="${bh.toFixed(1)}" fill="${d > 0 ? colA : colB}" />`;
+  }
+
+  // Quarter markers
+  const qMarks = [];
+  let lastQ = 0;
+  for (let i = 0; i < n; i++) {
+    if (hist[i].q !== lastQ) {
+      lastQ = hist[i].q;
+      qMarks.push({ q: lastQ, x: padL + (i / n) * plotW });
+    }
+  }
+
+  const ticks = [maxScale, Math.round(maxScale * 0.5), 0, -Math.round(maxScale * 0.5), -maxScale];
+  return `
+    <div style="background:#14171f;border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <span style="font-size:13px;font-weight:900;letter-spacing:0.8px;color:#f8fafc">LEAD TRACKER</span>
+        <span style="font-size:10px;color:var(--muted)">
+          <span style="color:${colA}">■ ${g.abbrA||'我方'}</span>　<span style="color:${colB}">■ ${g.abbrB||'對手'}</span>
+        </span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
+        ${ticks.map(t => {
+          const yy = yOf(t);
+          return `
+            <line x1="${padL}" y1="${yy.toFixed(1)}" x2="${W-padR}" y2="${yy.toFixed(1)}" stroke="${t===0?'rgba(248,250,252,0.45)':'rgba(148,163,184,0.18)'}" stroke-dasharray="${t===0?'':'2,2'}" stroke-width="1"/>
+            <text x="${padL-4}" y="${(yy+3).toFixed(1)}" text-anchor="end" fill="#94a3b8" font-size="8">${Math.abs(t)}</text>
+          `;
+        }).join('')}
+        <text x="${padL+3}" y="${padT+8}" fill="${colA}" font-size="8" font-weight="800">${g.abbrA||'USER'}</text>
+        <text x="${padL+3}" y="${H-padB-3}" fill="${colB}" font-size="8" font-weight="800">${g.abbrB||'OPP'}</text>
+        ${rects}
+        ${qMarks.map(m => `
+          <line x1="${m.x.toFixed(1)}" y1="${padT}" x2="${m.x.toFixed(1)}" y2="${H-padB}" stroke="rgba(148,163,184,0.28)" stroke-width="1"/>
+          <text x="${(m.x+2).toFixed(1)}" y="${H-5}" fill="#94a3b8" font-size="8" font-weight="700">${m.q<=4?'Q'+m.q:'OT'+(m.q-4)}</text>
+        `).join('')}
+      </svg>
+      <div style="display:flex;justify-content:space-around;align-items:center;padding:8px 4px 6px;border-top:1px solid rgba(148,163,184,0.14);margin-top:4px">
+        <div style="display:flex;align-items:center;gap:6px"><span class="team-dot" style="width:20px;height:20px;font-size:8px;background:${colA}">${g.abbrA||'我'}</span><strong style="font-size:18px">${g.biggestLeadA ?? 0}</strong></div>
+        <div style="font-size:11px;font-weight:800;color:#cbd5e1">Biggest Lead</div>
+        <div style="display:flex;align-items:center;gap:6px"><strong style="font-size:18px">${g.biggestLeadB ?? 0}</strong><span class="team-dot" style="width:20px;height:20px;font-size:8px;background:${colB}">${g.abbrB||'敵'}</span></div>
+      </div>
+      <div class="grid-3" style="text-align:center;padding-top:4px;border-top:1px solid rgba(148,163,184,0.1)">
+        <div><div style="font-size:9px;color:var(--muted)">TIMES TIED</div><div style="font-size:15px;font-weight:900">${g.timesTied ?? 0}</div></div>
+        <div><div style="font-size:9px;color:var(--muted)">LONGEST RUN</div><div style="font-size:15px;font-weight:900;color:var(--gold)">${g.longestRun ?? 0} <span style="font-size:9px;color:var(--muted)">${g.longestRunTeam||''}</span></div></div>
+        <div><div style="font-size:9px;color:var(--muted)">LEAD CHANGES</div><div style="font-size:15px;font-weight:900">${g.leadChanges ?? 0}</div></div>
+      </div>
+    </div>
+  `;
+}
+
 function showBoxScoreModal(logId) {
   const g = G.gameLogs.find(x => x.id === logId) || G.lastBox;
   if (!g) return;
+  const qA = g.qScoresA || [], qB = g.qScoresB || [];
+  const hasQ = qA.length >= 4 && qB.length >= 4;
+  const qHeaders = qA.map((_, i) => i < 4 ? `Q${i+1}` : `OT${i-3}`);
+
   const renderTbl = (title, rows) => `
     <div style="font-size:12px;font-weight:800;margin:8px 0 4px;color:var(--cyan)">${title}</div>
     <div class="tbl-wrap"><table>
@@ -2430,12 +2816,38 @@ function showBoxScoreModal(logId) {
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <div>
-        <div style="font-size:16px;font-weight:900">${g.userName} ${g.scoreA} : ${g.scoreB} ${g.oppName}</div>
+        <div style="font-size:16px;font-weight:900">${g.userName} ${g.scoreA} : ${g.scoreB} ${g.oppName}${qA.length>4?` <span class="pill gold">${qA.length>5?(qA.length-4)+'OT':'OT'}</span>`:''}</div>
         <div style="font-size:11px;color:var(--muted)">S${g.season} 第 ${g.gameNum} 戰 • 身材壓制：${g.physEdge>=0?'+':''}${g.physEdge}</div>
       </div>
       <button class="btn btn-sec btn-sm" onclick="closeModal()">關閉</button>
     </div>
+    ${hasQ ? `
+      <div class="tbl-wrap" style="background:rgba(15,23,42,0.85);border:1px solid var(--border);border-radius:10px;padding:6px;margin-bottom:10px">
+        <table>
+          <tr><th>球隊</th>${qHeaders.map(h => `<th>${h}</th>`).join('')}<th>總分</th></tr>
+          <tr>
+            <td style="font-weight:800;color:${g.win?'var(--gold)':'#f8fafc'}">${g.userName}</td>
+            ${qA.map(v => `<td>${v}</td>`).join('')}
+            <td><strong style="color:var(--gold)">${g.scoreA}</strong></td>
+          </tr>
+          <tr>
+            <td style="font-weight:800;color:${!g.win?'var(--gold)':'#f8fafc'}">${g.oppName}</td>
+            ${qB.map(v => `<td>${v}</td>`).join('')}
+            <td><strong style="color:var(--cyan)">${g.scoreB}</strong></td>
+          </tr>
+        </table>
+      </div>
+    ` : ''}
+    ${renderLeadTrackerSvg(g)}
     ${g.physNote ? `<div class="tag gold" style="margin-bottom:8px">🧬 ${g.physNote}</div>` : ''}
+    ${g.pbp && g.pbp.length ? `
+      <details style="margin-bottom:8px;background:rgba(15,23,42,0.75);border:1px solid var(--border);border-radius:10px;padding:7px 10px">
+        <summary style="font-size:11px;font-weight:800;color:var(--gold);cursor:pointer">📜 檢視決勝節逐球文字紀錄（${g.pbp.length} 球）</summary>
+        <div style="max-height:140px;overflow-y:auto;margin-top:6px;font-size:10px;color:#cbd5e1;line-height:1.55">
+          ${g.pbp.map(line => `<div>• ${line}</div>`).join('')}
+        </div>
+      </details>
+    ` : ''}
     ${renderTbl(g.userName + ' 數據', g.boxA)}
     ${renderTbl(g.oppName + ' 數據', g.boxB)}
   `);
@@ -2536,12 +2948,19 @@ function playSinglePlayInMatch(m) {
   G.playIn.log.unshift(`${m.label}：${wTm.name} 勝 ${lTm.name} (${m.score})`);
   if (tA.id === 'user' || tB.id === 'user') {
     const opp = tA.id === 'user' ? tB : tA;
+    const uIsA = tA.id === 'user';
     G.lastBox = {
       id: `pi_${G.season}_${m.id}`, season: G.season, gameNum: '附加賽',
       userName: getUserTeam().name, oppId: opp.id, oppName: opp.name,
-      scoreA: tA.id==='user'?r.scoreA:r.scoreB, scoreB: tA.id==='user'?r.scoreB:r.scoreA,
-      win: m.winnerId === 'user', physEdge: tA.id==='user'?r.physEdge:-r.physEdge, physNote: r.physNote,
-      boxA: tA.id==='user'?r.boxA:r.boxB, boxB: tA.id==='user'?r.boxB:r.boxA
+      abbrA: getUserTeam().abbr, abbrB: opp.abbr, colorA: getUserTeam().color, colorB: opp.color,
+      scoreA: uIsA?r.scoreA:r.scoreB, scoreB: uIsA?r.scoreB:r.scoreA,
+      qScoresA: uIsA?r.qScoresA:r.qScoresB, qScoresB: uIsA?r.qScoresB:r.qScoresA,
+      leadHistory: (r.leadHistory||[]).map(pt => ({ q: pt.q, diff: uIsA ? pt.diff : -pt.diff })),
+      biggestLeadA: uIsA?r.biggestLeadA:r.biggestLeadB, biggestLeadB: uIsA?r.biggestLeadB:r.biggestLeadA,
+      timesTied: r.timesTied, leadChanges: r.leadChanges, longestRun: r.longestRun, longestRunTeam: r.longestRunTeam,
+      pbp: r.pbp,
+      win: m.winnerId === 'user', physEdge: uIsA?r.physEdge:-r.physEdge, physNote: r.physNote,
+      boxA: uIsA?r.boxA:r.boxB, boxB: uIsA?r.boxB:r.boxA
     };
   }
 }
@@ -2668,12 +3087,19 @@ function playOneSeriesGame(ser, userClutchBoost = 0) {
   if (tA.id === 'user' || tB.id === 'user') {
     const uWon = (tA.id === 'user' && r.winA) || (tB.id === 'user' && !r.winA);
     const opp = tA.id === 'user' ? tB : tA;
+    const uIsA = tA.id === 'user';
     G.lastBox = {
       id: `po_${G.season}_r${G.playoffs.round}_g${gIdx+1}`, season: G.season, gameNum: `PO-G${gIdx+1}`,
       userName: getUserTeam().name, oppId: opp.id, oppName: opp.name,
-      scoreA: tA.id === 'user' ? r.scoreA : r.scoreB, scoreB: tA.id === 'user' ? r.scoreB : r.scoreA,
-      win: uWon, physEdge: tA.id === 'user' ? r.physEdge : -r.physEdge, physNote: r.physNote,
-      boxA: tA.id === 'user' ? r.boxA : r.boxB, boxB: tA.id === 'user' ? r.boxB : r.boxA
+      abbrA: getUserTeam().abbr, abbrB: opp.abbr, colorA: getUserTeam().color, colorB: opp.color,
+      scoreA: uIsA ? r.scoreA : r.scoreB, scoreB: uIsA ? r.scoreB : r.scoreA,
+      qScoresA: uIsA ? r.qScoresA : r.qScoresB, qScoresB: uIsA ? r.qScoresB : r.qScoresA,
+      leadHistory: (r.leadHistory||[]).map(pt => ({ q: pt.q, diff: uIsA ? pt.diff : -pt.diff })),
+      biggestLeadA: uIsA ? r.biggestLeadA : r.biggestLeadB, biggestLeadB: uIsA ? r.biggestLeadB : r.biggestLeadA,
+      timesTied: r.timesTied, leadChanges: r.leadChanges, longestRun: r.longestRun, longestRunTeam: r.longestRunTeam,
+      pbp: r.pbp,
+      win: uWon, physEdge: uIsA ? r.physEdge : -r.physEdge, physNote: r.physNote,
+      boxA: uIsA ? r.boxA : r.boxB, boxB: uIsA ? r.boxB : r.boxA
     };
   }
   if (ser.wA === 4 || ser.wB === 4) {
@@ -3300,9 +3726,11 @@ function enterOffseason() {
         const rawGap = (p.truePot - p.ovr) * 0.22 * mult + (tm.id === 'user' ? G.staff.trainer * 0.25 : 0);
         const maxStep = Math.max(0, Math.min(4, Math.round(rawGap)));
         if (maxStep > 0) {
+          const caps = p.statCaps || {};
           Object.keys(p.stats).forEach(k => {
-            if (k !== 'size' && Math.random() < 0.65) {
-              p.stats[k] = clamp(p.stats[k] + rand(0, maxStep), 32, 98);
+            const capVal = caps[k] ?? 96;
+            if (k !== 'size' && p.stats[k] < capVal && Math.random() < 0.65) {
+              p.stats[k] = clamp(p.stats[k] + rand(0, maxStep), 32, capVal);
             }
           });
         }
@@ -3493,7 +3921,14 @@ function trainPlayer(id, focus) {
     const r = Math.random();
     const gain = r < 0.25 ? 3 : r < 0.72 ? 2 : r < 0.90 ? 1 : 0;
     p.truePot = clamp(p.truePot + gain, p.ovr, 98);
-    alert(gain > 0 ? `🌟 訓練營成果：${p.name} 潛力上限成功提升 +${gain}（目前 ${p.truePot}）！` : `😅 ${p.name} 訓練營表現平穩，潛力上限維持 ${p.truePot}。`);
+    if (gain > 0 && p.statCaps) {
+      const poolK = ['fin','mid','three','play','perDef','rimDef','reb','steal','iq'];
+      for (let i = 0; i < 4; i++) {
+        const kk = pick(poolK);
+        p.statCaps[kk] = clamp((p.statCaps[kk] || p.stats[kk]) + gain + rand(0, 2), p.stats[kk], 98);
+      }
+    }
+    alert(gain > 0 ? `🌟 訓練營成果：${p.name} 潛力上限成功提升 +${gain}（目前 ${p.truePot}），數項單項潛力天花板同步解鎖！` : `😅 ${p.name} 訓練營表現平穩，潛力上限維持 ${p.truePot}。`);
     if (gain > 0) addNews('聯盟焦點', `🌟 潛力開發！${p.name} 潛力天花板提升至 ${p.truePot}`, '', 'user', p.id);
     saveGame(); render(); return;
   }
@@ -3508,10 +3943,16 @@ function trainPlayer(id, focus) {
   const oldOvr = p.ovr;
   const map = { shoot: ['three', 'mid'], def: ['perDef', 'rimDef'], floor: ['iq', 'play'] };
   const targets = map[focus] || ['iq'];
-  // 擬真小幅打磨：每項 +1（僅小機率主項 +2），避免一次暴漲 3~5 OVR
+  // 擬真小幅打磨：受單項能力潛力上限約束（若已達上限，有 35% 機率微幅突破天花板 +1）
+  const caps = p.statCaps || {};
   targets.forEach((k, i) => {
+    let capVal = caps[k] ?? 96;
+    if (p.stats[k] >= capVal && Math.random() < 0.35) {
+      capVal = Math.min(98, capVal + 1);
+      if (p.statCaps) p.statCaps[k] = capVal;
+    }
     const inc = (i === 0 && Math.random() < 0.28) ? 2 : 1;
-    p.stats[k] = clamp(p.stats[k] + inc, 32, 99);
+    p.stats[k] = clamp(p.stats[k] + inc, 32, capVal);
   });
   p.ovr = calcOvr(p.stats, p);
   addNews('聯盟焦點', `💪 休賽季訓練營：${p.name} 完成精準打磨 (OVR ${oldOvr}→${p.ovr})`, '', 'user', p.id);
@@ -3971,11 +4412,22 @@ function showPlayerModal(pid) {
   if (!p && UI.initPool) p = UI.initPool.find(x => x.id === pid);
   if (!p) return;
 
-  const s = p.stats, adv = calcPlayerAdvanced(p);
+  sanitizePlayer(p);
+  const s = p.stats, caps = p.statCaps || {}, adv = calcPlayerAdvanced(p);
+  // 未試訓選秀新秀加入輕微迷霧誤差，保留球探探索樂趣
+  const fogCap = (k, val) => {
+    const realCap = Math.max(val, caps[k] ?? val);
+    if (isProspect && !p.scouted) {
+      const seed = (p.id.charCodeAt(2) || 7) + k.charCodeAt(0);
+      const jitter = ((seed % 11) - 5); // -5 ~ +5 穩定迷霧偏移
+      return clamp(Math.max(val, realCap + jitter), val, 98);
+    }
+    return realCap;
+  };
   const statList = [
-    ['近框終結', s.fin], ['中距離', s.mid], ['三分外線', s.three], ['組織控場', s.play],
-    ['外線單防', s.perDef], ['禁區護框', s.rimDef], ['籃板拚搶', s.reb], ['抄截干擾', s.steal],
-    ['身材天賦', s.size], ['體能爆發', s.ath], ['籃球智商', s.iq], ['體力續航', s.stamina]
+    ['近框終結', s.fin, fogCap('fin', s.fin)], ['中距離', s.mid, fogCap('mid', s.mid)], ['三分外線', s.three, fogCap('three', s.three)], ['組織控場', s.play, fogCap('play', s.play)],
+    ['外線單防', s.perDef, fogCap('perDef', s.perDef)], ['禁區護框', s.rimDef, fogCap('rimDef', s.rimDef)], ['籃板拚搶', s.reb, fogCap('reb', s.reb)], ['抄截干擾', s.steal, fogCap('steal', s.steal)],
+    ['身材天賦', s.size, s.size], ['體能爆發', s.ath, fogCap('ath', s.ath)], ['籃球智商', s.iq, fogCap('iq', s.iq)], ['體力續航', s.stamina, fogCap('stamina', s.stamina)]
   ];
   const barColor = v => v >= 85 ? 'var(--gold)' : v >= 75 ? 'var(--cyan)' : v >= 60 ? '#64748b' : 'var(--red)';
   const ag = (G ? G.agents : AGENTS).find(a => a.id === p.agentId);
@@ -4037,15 +4489,19 @@ function showPlayerModal(pid) {
       </div>
     ` : ''}
     <div class="card" style="padding:10px">
-      <div class="card-title">12 項精細攻防與天賦數值</div>
+      <div class="card-title"><span>12 項精細攻防與天賦數值</span><span style="font-size:9px;color:var(--muted);font-weight:600">${isProspect && !p.scouted ? '微光為初估空間' : '微光為潛在空間'}</span></div>
       <div class="grid-2">
-        ${statList.map(([lbl, val]) => `
+        ${statList.map(([lbl, val, cap]) => `
           <div class="bar-wrap">
             <div class="bar-head"><span>${lbl}</span><strong style="color:${barColor(val)}">${val}</strong></div>
-            <div class="bar-bg"><div class="bar-fill" style="width:${val}%;background:${barColor(val)}"></div></div>
+            <div class="bar-bg" style="position:relative">
+              ${cap > val ? `<div style="position:absolute;left:0;top:0;bottom:0;width:${cap}%;background:${barColor(cap)};opacity:0.20;border-radius:999px"></div><div style="position:absolute;left:${cap}%;top:0;bottom:0;width:1.5px;background:rgba(248,250,252,0.32)"></div>` : ''}
+              <div class="bar-fill" style="position:relative;z-index:1;width:${val}%;background:${barColor(val)}"></div>
+            </div>
           </div>
         `).join('')}
       </div>
+      <div style="font-size:9px;color:var(--muted);margin-top:4px;opacity:0.8">※ 數值條後方微弱延伸區代表該項能力的潛在成長天花板，不直接標示精確數字以保留養成探索感。</div>
     </div>
     <div class="grid-3" style="margin-bottom:10px">
       <div class="stat-box"><div class="stat-lbl">${isProspect && !p.scouted ? '潛力區間' : '潛力上限'}</div><div class="stat-val" style="color:var(--gold)">${potDisplay}</div></div>
@@ -4229,7 +4685,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.5 創隊 (雙模式)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.7 創隊 (雙模式)</div>
         ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
@@ -5601,7 +6057,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.5！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.7！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -5632,7 +6088,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 14.5 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 14.7 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
