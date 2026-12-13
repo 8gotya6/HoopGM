@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 13.3 籃球經理人 (九大歷史傳奇特性版)</title>
+  <title>HoopGM 14.3 籃球經理人 (單隊深度檢視與交易情蒐版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -348,16 +348,20 @@ const AI_TEAMS_T2 = [
 
 let G = null;
 let draftAutoTimer = null;
+let fantasyAutoTimer = null;
 let UI = {
   tab: 'home',
   homeSub: 'main', // main, ladder, stats, news
   standingsView: 'west', // east, west, t1all, t2
   ladderType: 'mvp', // mvp, rookie
   ladderTier: 1,
-  statsView: 'leaders', // leaders, players, teams
+  statsView: 'leaders', // leaders, players, teams, team
   leaderCat: 'ALL',
   statsTier: '1',
   statsSort: 'epm',
+  statsTeamId: 'user',
+  statsTeamSort: 'ovr',
+  statsTeamMode: 'trad', // trad (傳統數據), adv (進階與交易價值)
   newsCat: '全部',
   rosterSub: 'plan', // plan, rot, list
   rotPos: 'PG',
@@ -366,6 +370,9 @@ let UI = {
   faPosFilter: 'ALL',
   faSort: 'ovr',
   draftAuto: false,
+  initMode: 'expansion', // 'expansion' (擴編新軍白手起家) | 'fantasy' (30隊S型夢幻選秀)
+  fantasyDraft: null,
+  fantasyAuto: false,
   initName: '新竹科技城',
   initAbbr: 'HTC',
   initColor: '#f97316',
@@ -379,6 +386,9 @@ let UI = {
   tradeTargetTeamId: null,
   tradeMyIds: [],
   tradeAiIds: [],
+  tradeMyPickIds: [],
+  tradeAiPickIds: [],
+  tradePickProt: 0,
   dreamA: 'current',
   dreamB: 'legend96'
 };
@@ -976,18 +986,286 @@ function updateLadders(announce = true) {
 }
 
 // ===== Richer Creation Pool (100 Players) & 60-Prospect Draft Class =====
+// 模式 A：擴編新軍白手起家人才庫（模擬他隊保護名單外釋出的真實陣容：無超巨/無奇才，需靠眼光與養成慢慢爬升）
 function buildCreationPool() {
   const pool = [];
-  // 創隊 100 人市場最多僅出現 1 名世代奇才（50% 機率出現），保持極高稀有度
-  const hasMarketUnicorn = Math.random() < 0.5;
-  if (hasMarketUnicorn) {
-    pool.push(genPlayer({ targetOvr: rand(86, 89), age: rand(22, 27), truePot: rand(94, 98), unicornKey: pick(UNICORN_TEMPLATES).key }));
+  // 1) 前段即戰力（6人）：OVR 77-80，但多為 30-34 歲老將或偏高溢價合約
+  for (let i = 0; i < 6; i++) {
+    const p = genPlayer({ targetOvr: rand(77, 80), age: rand(30, 34), arch: ARCHETYPES[i % ARCHETYPES.length] });
+    p.salary = Math.round(p.salary * 1.18 * 10) / 10;
+    pool.push(p);
   }
-  for (let i = hasMarketUnicorn ? 1 : 0; i < 10; i++) pool.push(genPlayer({ targetOvr: rand(84, 88), age: rand(23, 29), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-  for (let i = 0; i < 24; i++) pool.push(genPlayer({ targetOvr: rand(77, 83), age: rand(21, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-  for (let i = 0; i < 40; i++) pool.push(genPlayer({ targetOvr: rand(70, 76), age: rand(20, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-  for (let i = 0; i < 26; i++) pool.push(genPlayer({ targetOvr: rand(63, 69), age: rand(19, 25), truePot: rand(78, 94), isRookie: i < 14, arch: ARCHETYPES[i % ARCHETYPES.length] }));
+  // 2) 中段輪換戰力（28人）：OVR 71-76，聯盟標準輪換與先發邊緣
+  for (let i = 0; i < 28; i++) {
+    pool.push(genPlayer({ targetOvr: rand(71, 76), age: rand(23, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+  }
+  // 3) 彩票潛力新秀（18人）：當下戰力僅 63-68，但潛力 80-90，專供耐心打磨上位
+  for (let i = 0; i < 18; i++) {
+    pool.push(genPlayer({ targetOvr: rand(63, 68), age: rand(19, 22), truePot: rand(80, 90), isRookie: i < 10, arch: ARCHETYPES[i % ARCHETYPES.length] }));
+  }
+  // 4) 底層替補苦工（28人）：OVR 62-70，便宜即用角色球員
+  for (let i = 0; i < 28; i++) {
+    pool.push(genPlayer({ targetOvr: rand(62, 70), age: rand(22, 32), truePot: rand(66, 75), isRookie: false, arch: ARCHETYPES[i % ARCHETYPES.length] }));
+  }
   return pool;
+}
+
+// 模式 B：30隊（或次級10隊）S 型夢幻選秀引擎（Fantasy Snake Draft）
+function buildFantasyPool(teamCount, tier) {
+  const pool = [];
+  const totalNeeded = teamCount * 12 + 40; // 12輪 + 40名開季自由市場待命池
+  if (tier === 1) {
+    // 5 位隨機歷史傳奇奇才（佔比 ~1.2%）
+    const chosenLegends = [...UNICORN_TEMPLATES].sort(() => Math.random() - 0.5).slice(0, 5);
+    chosenLegends.forEach(u => {
+      pool.push(genPlayer({ targetOvr: rand(87, 91), age: rand(20, 29), truePot: rand(95, 98), unicornKey: u.key }));
+    });
+    // 22 位全明星等級（83-87）
+    for (let i = 0; i < 22; i++) pool.push(genPlayer({ targetOvr: rand(83, 87), age: rand(22, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 70 位優質先發（77-82）
+    for (let i = 0; i < 70; i++) pool.push(genPlayer({ targetOvr: rand(77, 82), age: rand(21, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 145 位主力輪換（71-76）
+    for (let i = 0; i < 145; i++) pool.push(genPlayer({ targetOvr: rand(71, 76), age: rand(20, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 剩餘補齊潛力新秀與板凳（63-70）
+    while (pool.length < totalNeeded) {
+      const isRk = Math.random() < 0.35;
+      pool.push(genPlayer({ targetOvr: rand(63, 70), age: isRk ? rand(19, 21) : rand(22, 32), truePot: isRk ? rand(80, 93) : rand(68, 77), isRookie: isRk }));
+    }
+  } else {
+    // 次級聯盟 10 隊夢幻選秀池
+    for (let i = 0; i < 12; i++) pool.push(genPlayer({ targetOvr: rand(72, 76), age: rand(21, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    for (let i = 0; i < 45; i++) pool.push(genPlayer({ targetOvr: rand(66, 71), age: rand(20, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    while (pool.length < totalNeeded) {
+      const isRk = Math.random() < 0.35;
+      pool.push(genPlayer({ targetOvr: rand(59, 66), age: isRk ? rand(19, 21) : rand(22, 32), truePot: isRk ? rand(76, 88) : rand(64, 72), isRookie: isRk }));
+    }
+  }
+  pool.sort((a, b) => b.ovr - a.ovr || b.truePot - a.truePot);
+  return pool;
+}
+
+function stopFantasyAuto() {
+  UI.fantasyAuto = false;
+  if (fantasyAutoTimer) { clearTimeout(fantasyAutoTimer); fantasyAutoTimer = null; }
+}
+
+function startFantasyDraftSession() {
+  stopFantasyAuto();
+  const tier = UI.initTier;
+  const userTm = {
+    id: 'user',
+    name: UI.initName.trim() || '新竹科技城',
+    abbr: (UI.initAbbr.trim() || 'HTC').toUpperCase().slice(0, 4),
+    color: UI.initColor,
+    tier,
+    conf: '西區',
+    market: UI.initMarket,
+    cash: tier === 1 ? 28 : 12,
+    wins: 0, losses: 0,
+    roster: [],
+    rotation: null,
+    tactic: 'fiveOut',
+    chemistry: 76,
+    teamStats: emptyTeamStats()
+  };
+
+  const t1Src = [...AI_TEAMS_T1];
+  const t2Src = [...AI_TEAMS_T2];
+  if (tier === 2) t1Src.push(t2Src.shift());
+
+  const draftTeams = [userTm];
+  if (tier === 1) {
+    t1Src.forEach((t, idx) => {
+      draftTeams.push({
+        id: 'ai1_' + idx, name: t.name, abbr: t.abbr, color: t.color,
+        tier: 1, conf: t.conf, market: t.market, wins: 0, losses: 0,
+        roster: [], rotation: null, tactic: pick(Object.keys(TACTICS)),
+        chemistry: 75, teamStats: emptyTeamStats()
+      });
+    });
+  } else {
+    t2Src.forEach((t, idx) => {
+      draftTeams.push({
+        id: 'ai2_' + idx, name: t.name, abbr: t.abbr, color: t.color,
+        tier: 2, conf: t.conf, market: t.market, wins: 0, losses: 0,
+        roster: [], rotation: null, tactic: pick(Object.keys(TACTICS)),
+        chemistry: 75, teamStats: emptyTeamStats()
+      });
+    });
+  }
+
+  // 隨機抽籤決定首輪順位（1~30 或 1~10）
+  const baseOrder = [...draftTeams].sort(() => Math.random() - 0.5);
+  const userSlotNo = baseOrder.findIndex(t => t.id === 'user') + 1;
+  const rounds = 12;
+  const order = [];
+  for (let r = 1; r <= rounds; r++) {
+    const row = (r % 2 === 1) ? baseOrder : [...baseOrder].reverse();
+    row.forEach((tm, idx) => {
+      order.push({ round: r, pickInRound: idx + 1, overall: order.length + 1, teamId: tm.id, teamName: tm.name, abbr: tm.abbr });
+    });
+  }
+
+  UI.fantasyDraft = {
+    tier,
+    rounds,
+    teamCount: draftTeams.length,
+    userSlotNo,
+    teams: draftTeams,
+    pool: buildFantasyPool(draftTeams.length, tier),
+    order,
+    currentPick: 0,
+    log: []
+  };
+  UI.initPosFilter = 'ALL';
+  UI.initArchFilter = 'ALL';
+  UI.initSort = 'ovr';
+  render();
+}
+
+function fantasyAiPickOne() {
+  const fd = UI.fantasyDraft;
+  if (!fd || fd.currentPick >= fd.order.length || fd.pool.length === 0) return false;
+  const slot = fd.order[fd.currentPick];
+  const tm = fd.teams.find(t => t.id === slot.teamId);
+  if (!tm) return false;
+
+  // 統計該隊目前已有位置分佈，避免 AI 亂囤同一位置
+  const posCounts = { PG: 0, SG: 0, SF: 0, PF: 0, C: 0 };
+  tm.roster.forEach(p => { posCounts[p.pos] = (posCounts[p.pos] || 0) + 1; });
+
+  const lookAhead = Math.min(18, fd.pool.length);
+  let bestIdx = 0, bestScore = -999;
+  for (let i = 0; i < lookAhead; i++) {
+    const p = fd.pool[i];
+    const needBonus = posCounts[p.pos] === 0 ? 5.5 : posCounts[p.pos] === 1 ? 1.5 : posCounts[p.pos] >= 3 ? -7 : -2;
+    const potBonus = p.age <= 23 ? (p.truePot - p.ovr) * 0.25 : 0;
+    const unicornBonus = p.unicornKey ? 6 : 0;
+    const sc = p.ovr + needBonus + potBonus + unicornBonus + (Math.random() * 2.2);
+    if (sc > bestScore) { bestScore = sc; bestIdx = i; }
+  }
+  const picked = fd.pool.splice(bestIdx, 1)[0];
+  tm.roster.push(picked);
+  fd.log.unshift({ overall: slot.overall, round: slot.round, teamName: tm.name, teamId: tm.id, player: picked });
+  if (fd.log.length > 40) fd.log.pop();
+  fd.currentPick++;
+  return true;
+}
+
+function fantasyUserPick(pid) {
+  stopFantasyAuto();
+  const fd = UI.fantasyDraft;
+  if (!fd) return;
+  const slot = fd.order[fd.currentPick];
+  if (!slot || slot.teamId !== 'user') return alert('目前尚未輪到你的順位！');
+  const idx = fd.pool.findIndex(p => p.id === pid);
+  if (idx === -1) return;
+  const picked = fd.pool.splice(idx, 1)[0];
+  const userTm = fd.teams.find(t => t.id === 'user');
+  userTm.roster.push(picked);
+  fd.log.unshift({ overall: slot.overall, round: slot.round, teamName: userTm.name, teamId: 'user', player: picked });
+  fd.currentPick++;
+  render();
+}
+
+function toggleFantasyAuto() {
+  if (UI.fantasyAuto) { stopFantasyAuto(); render(); }
+  else { UI.fantasyAuto = true; render(); scheduleFantasyAutoTick(); }
+}
+
+function scheduleFantasyAutoTick() {
+  const fd = UI.fantasyDraft;
+  if (!UI.fantasyAuto || !fd || fd.currentPick >= fd.order.length) { stopFantasyAuto(); render(); return; }
+  if (fd.order[fd.currentPick].teamId === 'user') { stopFantasyAuto(); render(); return; }
+  fantasyAutoTimer = setTimeout(() => {
+    if (!UI.fantasyAuto) return;
+    fantasyAiPickOne();
+    render();
+    scheduleFantasyAutoTick();
+  }, 160);
+}
+
+function simFantasyToUser() {
+  stopFantasyAuto();
+  const fd = UI.fantasyDraft;
+  if (!fd) return;
+  while (fd.currentPick < fd.order.length && fd.pool.length > 0) {
+    if (fd.order[fd.currentPick].teamId === 'user') break;
+    fantasyAiPickOne();
+  }
+  render();
+}
+
+function finishFantasyWithAi() {
+  stopFantasyAuto();
+  const fd = UI.fantasyDraft;
+  if (!fd) return;
+  while (fd.currentPick < fd.order.length && fd.pool.length > 0) {
+    fantasyAiPickOne();
+  }
+  render();
+}
+
+function launchGameFromFantasyDraft() {
+  stopFantasyAuto();
+  const fd = UI.fantasyDraft;
+  if (!fd || fd.currentPick < fd.order.length) return alert('夢幻選秀尚未完成！');
+  const userTeam = fd.teams.find(t => t.id === 'user');
+  const teams = [...fd.teams];
+
+  // 補齊另一個層級的球隊（維持 30 主聯盟 + 10 次級聯盟結構）
+  if (fd.tier === 1) {
+    AI_TEAMS_T2.forEach((t, idx) => {
+      const tm = {
+        id: 'ai2_' + idx, name: t.name, abbr: t.abbr, color: t.color,
+        tier: 2, conf: t.conf, market: t.market, wins: 0, losses: 0,
+        roster: makeAiRoster(2, idx < 3 ? 'contender' : 'mid'), rotation: null,
+        tactic: pick(Object.keys(TACTICS)), chemistry: 75, teamStats: emptyTeamStats()
+      };
+      autoBuildRotation(tm);
+      teams.push(tm);
+    });
+  } else {
+    const t1List = [...AI_TEAMS_T1, AI_TEAMS_T2[0]];
+    const shuffledUnicorns = [...UNICORN_TEMPLATES].sort(() => Math.random() - 0.5).slice(0, 5);
+    t1List.forEach((t, idx) => {
+      const roster = makeAiRoster(1, idx % 5 === 0 ? 'contender' : idx % 4 === 3 ? 'rebuilder' : 'mid');
+      if (idx < 5) roster[0] = genPlayer({ targetOvr: rand(87, 91), age: rand(20, 29), truePot: rand(95, 98), unicornKey: shuffledUnicorns[idx].key });
+      const tm = {
+        id: 'ai1_' + idx, name: t.name, abbr: t.abbr, color: t.color,
+        tier: 1, conf: t.conf, market: t.market, wins: 0, losses: 0,
+        roster, rotation: null, tactic: pick(Object.keys(TACTICS)),
+        chemistry: 75, teamStats: emptyTeamStats()
+      };
+      autoBuildRotation(tm);
+      teams.push(tm);
+    });
+  }
+
+  teams.forEach(t => { autoBuildRotation(t); autoAssignScoringOptions(t); });
+  const leftoverFa = fd.pool.slice(0, 45);
+
+  G = {
+    season: 1, phase: 'regular', gameNum: 0, maxGames: 82, teams,
+    agents: JSON.parse(JSON.stringify(AGENTS)),
+    scoutPoints: 10, campSlotsLeft: 3, potentialCampUsed: false,
+    draft: generateDraftClass(1), draftedRights: [], faPool: leftoverFa,
+    offseasonStep: 1, faDay: 1,
+    facilities: { sportSci: 1, analytics: 1, arena: 1 },
+    staff: { coach: 1, trainer: 1, medical: 1 },
+    metaDominant: 'fiveOut', tacticStreak: { tactic: 'fiveOut', count: 0 },
+    news: [], gameLogs: [], history: [], snapshots: [],
+    gmStats: { titles: 0, cupTitles: 0, promotions: 0, wins: 0, losses: 0 },
+    cupDone: false, buyoutDone: false, cupResult: null, postseasonLog: [], lastBox: null,
+    ladders: { lastGame: 0, t1: { mvp: [], rookie: [] }, t2: { mvp: [], rookie: [] } },
+    tradeOffers: [], playoffs: null, playIn: null, lottery: null,
+    pendingOptions: [], rfaOffers: [], draftPicks: [], awardsHistory: []
+  };
+  ensureDraftPicks();
+  UI.fantasyDraft = null;
+  UI.standingsView = userTeam.tier === 1 ? 'west' : 't2';
+  addNews('聯盟焦點', `⚡ 30 隊 S 型夢幻選秀落幕！${userTeam.name} 正式啟航`, `第 ${fd.userSlotNo} 順位起手完成 12 輪選秀，全新均勢聯盟 82 場例行賽開打！`, 'user');
+  saveGame(); render();
 }
 
 function generateDraftClass(season) {
@@ -1046,12 +1324,101 @@ function makeAiRoster(tier, teamStyle = 'mid') {
   return roster;
 }
 
+// ===== Draft Picks Assetization, Protections & Stepien Rule Engine =====
+const LOTTERY_ODDS = [14.0, 14.0, 14.0, 12.5, 10.5, 9.0, 7.5, 6.0, 4.5, 3.0, 2.0, 1.5, 1.0, 0.5];
+
+function ensureDraftPicks() {
+  if (!G) return;
+  if (!Array.isArray(G.draftPicks)) G.draftPicks = [];
+  const startYr = G.phase === 'offseason' ? G.season + 2 : G.season + 1;
+  const endYr = startYr + 3; // 維持未來 4 年選秀權清冊
+  G.teams.forEach(t => {
+    for (let yr = startYr; yr <= endYr; yr++) {
+      [1, 2].forEach(rd => {
+        const exists = G.draftPicks.some(pk => pk.season === yr && pk.round === rd && pk.origTeamId === t.id);
+        if (!exists) {
+          G.draftPicks.push({
+            id: `pk_${yr}_r${rd}_${t.id}`,
+            season: yr,
+            round: rd,
+            origTeamId: t.id,
+            origAbbr: t.abbr,
+            ownerTeamId: t.id,
+            protection: 0 // 0=無保護, 5=前5保護, 14=樂透保護
+          });
+        }
+      });
+    }
+  });
+}
+
+function getTeamPicks(teamId) {
+  ensureDraftPicks();
+  const minYr = G.phase === 'offseason' && G.offseasonStep >= 3 ? G.season + 2 : G.season + 1;
+  return G.draftPicks
+    .filter(pk => pk.ownerTeamId === teamId && pk.season >= minYr)
+    .sort((a, b) => a.season - b.season || a.round - b.round);
+}
+
+function formatPickLabel(pk) {
+  const protTxt = pk.protection === 5 ? '(前5保)' : pk.protection === 14 ? '(樂透保)' : '';
+  return `S${pk.season} ${pk.origAbbr} ${pk.round===1?'首輪':'次輪'}${protTxt}`;
+}
+
+function calcPickValue(pk, evaluatorTeam = null) {
+  const orig = getTeamById(pk.origTeamId);
+  const games = orig ? (orig.wins + orig.losses) : 0;
+  let winPct = 0.5;
+  if (orig) {
+    if (games >= 8) winPct = orig.wins / games;
+    else {
+      const pow = evaluateLineup(orig).power;
+      winPct = clampF((pow - 68) / 24, 0.2, 0.8);
+    }
+  }
+  const tierFactor = orig && orig.tier === 2 ? 0.55 : 1.0;
+  let val = pk.round === 1
+    ? Math.round((70 + (1 - winPct) * 145) * tierFactor)
+    : Math.round((16 + (1 - winPct) * 24) * tierFactor);
+
+  if (pk.round === 1 && pk.protection === 5) val = Math.round(val * 0.86);
+  else if (pk.round === 1 && pk.protection === 14) val = Math.round(val * 0.70);
+
+  // 遠年選秀權略微折現
+  const yrsOut = Math.max(0, pk.season - (G.season + 1));
+  val = Math.round(val * Math.pow(0.95, yrsOut));
+
+  // AI 營運方針連動：重建隊更愛首輪籤，爭冠隊願意出籤買戰力
+  if (evaluatorTeam && pk.round === 1) {
+    const eGames = evaluatorTeam.wins + evaluatorTeam.losses;
+    const eWinPct = eGames >= 10 ? evaluatorTeam.wins / eGames : 0.5;
+    if (eWinPct < 0.42 || evaluatorTeam.direction === 'rebuild') val = Math.round(val * 1.18);
+    else if (eWinPct > 0.62 || evaluatorTeam.direction === 'contend') val = Math.round(val * 0.92);
+  }
+  return Math.max(10, val);
+}
+
+// NBA 史泰平條款（Stepien Rule）：交易後不可連續兩年沒有任何首輪選秀權
+function violatesStepienRule(teamId, outgoingPickIds) {
+  const minYr = G.phase === 'offseason' && G.offseasonStep >= 3 ? G.season + 2 : G.season + 1;
+  const remainingFirsts = G.draftPicks.filter(pk =>
+    pk.ownerTeamId === teamId &&
+    pk.round === 1 &&
+    pk.season >= minYr &&
+    !outgoingPickIds.includes(pk.id)
+  );
+  const yrs = new Set(remainingFirsts.map(pk => pk.season));
+  for (let y = minYr; y <= minYr + 2; y++) {
+    if (!yrs.has(y) && !yrs.has(y + 1)) return true;
+  }
+  return false;
+}
+
 function initNewGame() {
   const selectedPlayers = UI.initPool.filter(p => UI.initSelected.includes(p.id));
-  if (selectedPlayers.length < 8) return alert('請至少簽下 8 名球員完成創隊陣容！');
   const userCap = UI.initTier === 1 ? 120 : 45;
   const totalSal = selectedPlayers.reduce((s, p) => s + p.salary, 0);
-  if (totalSal > userCap) return alert(`創隊薪資 $${totalSal.toFixed(1)}M 超過硬上限 $${userCap}M！`);
+  if (totalSal > userCap) return alert(`擴編班底薪資 $${totalSal.toFixed(1)}M 超過硬上限 $${userCap}M！`);
 
   const userTeam = {
     id: 'user',
@@ -1115,23 +1482,43 @@ function initNewGame() {
     teams.push(tm);
   });
 
-  // 未被玩家挑中的創隊自由市場球員直接留作開季自由市場待命池！
-  const leftoverFa = UI.initPool.filter(p => !UI.initSelected.includes(p.id)).slice(0, 45);
+  // 擴編休賽季自由市場池：未挑中的擴編球員 + 18 名開季自由球員（含幾名即戰力與海外好手）
+  const leftoverExp = UI.initPool.filter(p => !UI.initSelected.includes(p.id)).slice(0, 32);
+  const inauguralFa = [];
+  for (let i = 0; i < 14; i++) inauguralFa.push(genPlayer({ targetOvr: rand(68, 82), age: rand(23, 33) }));
+  for (let i = 0; i < 4; i++) {
+    const ov = genPlayer({ targetOvr: rand(73, 80), age: rand(24, 28), region: pick(REGIONS.slice(1)) });
+    ov.isOverseasStar = true; inauguralFa.push(ov);
+  }
+  const combinedFa = [...inauguralFa, ...leftoverExp].sort((a, b) => b.ovr - a.ovr);
+
+  // 依既有 AI 戰力排出創隊年度的 14 支樂透隊（將擴編新軍排在樂透第 4 順位種子，享 12.5% 狀元機率）
+  const aiT1ByWeakness = teams
+    .filter(t => t.tier === 1 && t.id !== 'user')
+    .sort((a, b) => evaluateLineup(a).power - evaluateLineup(b).power);
+  const lotIds = aiT1ByWeakness.slice(0, 13).map(t => t.id);
+  if (userTeam.tier === 1) {
+    lotIds.splice(3, 0, 'user'); // 擴編新軍保證樂透抽籤席次（#4 種子，12.5% 狀元機率）
+  } else {
+    lotIds.push(aiT1ByWeakness[13].id);
+  }
+  const lotSet = new Set(lotIds);
+  const poIds = aiT1ByWeakness.filter(t => !lotSet.has(t.id)).map(t => t.id);
 
   G = {
-    season: 1,
-    phase: 'regular',
+    season: 0, // 創隊休賽季（完成選秀與自由市場後，正式進入第 1 賽季！）
+    phase: 'offseason',
     gameNum: 0,
     maxGames: 82,
     teams,
     agents: JSON.parse(JSON.stringify(AGENTS)),
-    scoutPoints: 10,
+    scoutPoints: 12,
     campSlotsLeft: 3,
     potentialCampUsed: false,
     draft: generateDraftClass(1),
     draftedRights: [],
-    faPool: leftoverFa,
-    offseasonStep: 1,
+    faPool: combinedFa,
+    offseasonStep: 1, // 1:樂透抽籤 → 2:球探 → 3:第1屆選秀 → 4:新秀簽約與訓練營 → 5:自由市場補滿名單
     faDay: 1,
     facilities: { sportSci: 1, analytics: 1, arena: 1 },
     staff: { coach: 1, trainer: 1, medical: 1 },
@@ -1150,10 +1537,19 @@ function initNewGame() {
     ladders: { lastGame: 0, t1: { mvp: [], rookie: [] }, t2: { mvp: [], rookie: [] } },
     tradeOffers: [],
     playoffs: null,
+    playIn: null,
+    lottery: null,
+    lotteryTeamsOrder: lotIds,
+    playoffTeamsOrder: poIds,
+    pendingOptions: [],
+    rfaOffers: [],
+    draftPicks: [],
     awardsHistory: []
   };
+  ensureDraftPicks();
+  G.lottery = generateLotteryResults();
   UI.standingsView = userTeam.tier === 1 ? 'west' : 't2';
-  addNews('聯盟焦點', `🏀 第 1 賽季 82 場例行賽揭幕！${userTeam.name} 進軍 ${userTeam.tier===1?'主聯盟 30 隊':'次級聯盟 10 隊'}`, '剩餘未簽約球員已進入自由市場待命，季中隨時可撈寶補強！', 'user');
+  addNews('聯盟焦點', `🌱 擴編新軍成軍！${userTeam.name} 進入創隊休賽季`, `已先收編 ${selectedPlayers.length} 名擴編班底，請依序完成「創隊樂透抽籤 → 第 1 屆選秀 → 自由市場補滿名單」，再開啟第 1 賽季！`, 'user');
   saveGame();
   render();
 }
@@ -1175,6 +1571,11 @@ function loadGame() {
       if (G && !Array.isArray(G.tradeOffers)) G.tradeOffers = [];
       if (G && !Array.isArray(G.awardsHistory)) G.awardsHistory = [];
       if (G && G.playoffs === undefined) G.playoffs = null;
+      if (G && G.playIn === undefined) G.playIn = null;
+      if (G && G.lottery === undefined) G.lottery = null;
+      if (G && !Array.isArray(G.pendingOptions)) G.pendingOptions = [];
+      if (G && !Array.isArray(G.rfaOffers)) G.rfaOffers = [];
+      if (G) ensureDraftPicks();
     }
   } catch (e) { console.error(e); }
   if (!G) UI.initPool = buildCreationPool();
@@ -1196,6 +1597,11 @@ function getCapInfo(team) {
 function evaluateLineup(team) {
   if (!team.rotation) autoBuildRotation(team);
   const active = team.roster.filter(p => !p.stashed && !p.gleague && !p.loaned && p.injury === 0);
+  if (active.length === 0) {
+    const emptyProfs = {};
+    POSITIONS.forEach(pos => { emptyProfs[pos] = { height: 200, wingspan: 208, weight: 95, lead: null }; });
+    return { power: 0, defAura: 0, clutchAura: 0, avgThree: 0, avgHeight: 0, avgWingspan: 0, avgWeight: 0, spacingOk: true, usageConflict: false, posFitPenalty: 0, posProfiles: emptyProfs, missingPct: 500 };
+  }
 
   let weightedOvr = 0, weightedThree = 0, weightedH = 0, weightedWs = 0, weightedW = 0;
   let totalPosWeight = 0, posFitPenaltySum = 0, totalUsage = 0, highUsageCnt = 0;
@@ -2014,13 +2420,12 @@ function getStandings(tier, conf = null) {
 }
 
 function startPostseason() {
-  G.phase = 'postseason';
+  G.phase = 'playin';
   G.postseasonLog = [];
   const t1 = getStandings(1);
   const t1East = getStandings(1, '東區');
   const t1West = getStandings(1, '西區');
   const t2 = getStandings(2);
-  const user = getUserTeam();
 
   // 頒發例行賽完整年度獎項（MVP / DPOY / ROY / 6MOY / 年度第一隊與第二隊）
   const awards = computeSeasonAwards();
@@ -2038,37 +2443,146 @@ function startPostseason() {
     t2: t2.map(t => ({ id: t.id, name: t.name, wins: t.wins, losses: t.losses, conf: t.conf }))
   };
 
-  // 計算下季選秀順位（兩輪 50 順位）
-  const r1Teams = [...t1.slice().reverse()];
-  if (user.tier === 2) r1Teams.splice(10, 0, user);
-  const r1 = r1Teams.slice(0, 30).map(t => ({ teamId: t.id, teamName: t.name, abbr: t.abbr, round: 1 }));
-  const r2 = [...t2.slice().reverse(), ...t1.slice(20).reverse()].slice(0, 20).map(t => ({ teamId: t.id, teamName: t.name, abbr: t.abbr, round: 2 }));
-  if (!r2.some(x => x.teamId === 'user')) r2.push({ teamId: 'user', teamName: user.name, abbr: user.abbr, round: 2 });
-  G.nextDraftOrder = [...r1, ...r2];
+  // 初始化東西區 7–10 名附加賽（Play-In Tournament）
+  G.playIn = {
+    stage: 1, // 1=7v8 & 9v10, 2=生死搶8戰, 3=完成
+    eastTop6: t1East.slice(0, 6).map(t => t.id),
+    westTop6: t1West.slice(0, 6).map(t => t.id),
+    eastSeed7: null, eastSeed8: null,
+    westSeed7: null, westSeed8: null,
+    matches: [
+      { id: 'pi_e_78', conf: '東區', label: '東區 7v8（勝者搶第7）', aId: t1East[6].id, bId: t1East[7].id, done: false, winnerId: null, loserId: null, score: '' },
+      { id: 'pi_e_910', conf: '東區', label: '東區 9v10（敗者淘汰）', aId: t1East[8].id, bId: t1East[9].id, done: false, winnerId: null, loserId: null, score: '' },
+      { id: 'pi_w_78', conf: '西區', label: '西區 7v8（勝者搶第7）', aId: t1West[6].id, bId: t1West[7].id, done: false, winnerId: null, loserId: null, score: '' },
+      { id: 'pi_w_910', conf: '西區', label: '西區 9v10（敗者淘汰）', aId: t1West[8].id, bId: t1West[9].id, done: false, winnerId: null, loserId: null, score: '' }
+    ],
+    log: []
+  };
 
-  // 初始化 16 隊逐輪互動七戰四勝季後賽對陣表
-  const makePair = (conf, sA, sB, idx) => ({
-    id: `po_r1_${conf}_${idx}`, conf, aId: sA.id, bId: sB.id,
+  addNews('聯盟焦點', `🔥 第 ${G.season} 季附加賽（Play-In）開打！年度大獎出爐`, `MVP：${awards.mvp?.name||'-'}｜DPOY：${awards.dpoy?.name||'-'}｜東西區第 7–10 名爭奪最後季後賽門票！`);
+  saveGame(); render();
+}
+
+function playSinglePlayInMatch(m) {
+  if (m.done) return;
+  const tA = getTeamById(m.aId), tB = getTeamById(m.bId);
+  const r = simSingleMatch(tA, tB, { homeA: true, isPlayoff: true, recordBox: tA.id==='user' || tB.id==='user' });
+  m.done = true;
+  m.winnerId = r.winA ? tA.id : tB.id;
+  m.loserId = r.winA ? tB.id : tA.id;
+  m.score = `${tA.abbr} ${r.scoreA}-${r.scoreB} ${tB.abbr}`;
+  const wTm = getTeamById(m.winnerId), lTm = getTeamById(m.loserId);
+  G.playIn.log.unshift(`${m.label}：${wTm.name} 勝 ${lTm.name} (${m.score})`);
+  if (tA.id === 'user' || tB.id === 'user') {
+    const opp = tA.id === 'user' ? tB : tA;
+    G.lastBox = {
+      id: `pi_${G.season}_${m.id}`, season: G.season, gameNum: '附加賽',
+      userName: getUserTeam().name, oppId: opp.id, oppName: opp.name,
+      scoreA: tA.id==='user'?r.scoreA:r.scoreB, scoreB: tA.id==='user'?r.scoreB:r.scoreA,
+      win: m.winnerId === 'user', physEdge: tA.id==='user'?r.physEdge:-r.physEdge, physNote: r.physNote,
+      boxA: tA.id==='user'?r.boxA:r.boxB, boxB: tA.id==='user'?r.boxB:r.boxA
+    };
+  }
+}
+
+function advancePlayIn(simAll = false) {
+  const pi = G.playIn;
+  if (!pi) return;
+
+  if (pi.stage === 1) {
+    pi.matches.forEach(playSinglePlayInMatch);
+    const e78 = pi.matches[0], e910 = pi.matches[1], w78 = pi.matches[2], w910 = pi.matches[3];
+    pi.eastSeed7 = e78.winnerId;
+    pi.westSeed7 = w78.winnerId;
+    pi.stage = 2;
+    pi.matches = [
+      { id: 'pi_e_8', conf: '東區', label: '東區生死搶8戰', aId: e78.loserId, bId: e910.winnerId, done: false, winnerId: null, loserId: null, score: '' },
+      { id: 'pi_w_8', conf: '西區', label: '西區生死搶8戰', aId: w78.loserId, bId: w910.winnerId, done: false, winnerId: null, loserId: null, score: '' }
+    ];
+    if (!simAll) { saveGame(); render(); return; }
+  }
+  if (pi.stage === 2) {
+    pi.matches.forEach(playSinglePlayInMatch);
+    pi.eastSeed8 = pi.matches[0].winnerId;
+    pi.westSeed8 = pi.matches[1].winnerId;
+    pi.stage = 3;
+    launchPlayoffsFromPlayIn();
+  }
+}
+
+function launchPlayoffsFromPlayIn() {
+  const pi = G.playIn;
+  const e8Ids = [...pi.eastTop6, pi.eastSeed7, pi.eastSeed8];
+  const w8Ids = [...pi.westTop6, pi.westSeed7, pi.westSeed8];
+  const poSet = new Set([...e8Ids, ...w8Ids]);
+
+  // 記錄 14 支無緣季後賽的主聯盟球隊（依戰績倒序），供休賽季樂透抽籤使用！
+  const t1 = getStandings(1);
+  G.lotteryTeamsOrder = t1.filter(t => !poSet.has(t.id)).reverse().map(t => t.id);
+  G.playoffTeamsOrder = t1.filter(t => poSet.has(t.id)).reverse().map(t => t.id);
+
+  const makePair = (conf, idA, idB, idx) => ({
+    id: `po_r1_${conf}_${idx}`, conf, aId: idA, bId: idB,
     wA: 0, wB: 0, done: false, winnerId: null, loserId: null, lastScore: ''
   });
-  const e8 = t1East.slice(0, 8), w8 = t1West.slice(0, 8);
-  const r1Series = [
-    makePair('東區', e8[0], e8[7], 0), makePair('東區', e8[3], e8[4], 1),
-    makePair('東區', e8[2], e8[5], 2), makePair('東區', e8[1], e8[6], 3),
-    makePair('西區', w8[0], w8[7], 0), makePair('西區', w8[3], w8[4], 1),
-    makePair('西區', w8[2], w8[5], 2), makePair('西區', w8[1], w8[6], 3)
-  ];
-
+  G.phase = 'postseason';
   G.playoffs = {
-    round: 1, // 1=首輪, 2=分區準決賽, 3=分區決賽, 4=總冠軍賽, 5=已結束
-    series: r1Series,
+    round: 1,
+    series: [
+      makePair('東區', e8Ids[0], e8Ids[7], 0), makePair('東區', e8Ids[3], e8Ids[4], 1),
+      makePair('東區', e8Ids[2], e8Ids[5], 2), makePair('東區', e8Ids[1], e8Ids[6], 3),
+      makePair('西區', w8Ids[0], w8Ids[7], 0), makePair('西區', w8Ids[3], w8Ids[4], 1),
+      makePair('西區', w8Ids[2], w8Ids[5], 2), makePair('西區', w8Ids[1], w8Ids[6], 3)
+    ],
     history: [],
     champId: null,
     fmvpId: null
   };
-
-  addNews('聯盟焦點', `🏆 第 ${G.season} 季季後賽正式開打！年度大獎揭曉`, `MVP：${awards.mvp?.name||'-'}｜DPOY：${awards.dpoy?.name||'-'}｜首輪七戰四勝制即將展開！`);
+  addNews('聯盟焦點', `🏆 附加賽落幕！16 隊季後賽首輪對陣出爐`, `東區 #7 ${getTeamById(pi.eastSeed7).name}、#8 ${getTeamById(pi.eastSeed8).name}｜西區 #7 ${getTeamById(pi.westSeed7).name}、#8 ${getTeamById(pi.westSeed8).name} 晉級！`);
   saveGame(); render();
+}
+
+function renderPlayInCard() {
+  const pi = G.playIn;
+  if (!pi) return '';
+  const userMatch = pi.matches.find(m => m.aId === 'user' || m.bId === 'user');
+  const opp = userMatch ? getTeamById(userMatch.aId === 'user' ? userMatch.bId : userMatch.aId) : null;
+  return `
+    <div class="card" style="background:rgba(251,191,36,0.1);border-color:var(--gold);margin-bottom:0">
+      <div class="card-title">
+        <span>🔥 NBA 季後賽附加賽 (Play-In) • 第 ${pi.stage}/2 階段</span>
+        <span class="pill gold">一場定生死</span>
+      </div>
+      ${userMatch ? `
+        <div style="padding:9px;border-radius:10px;background:rgba(249,115,22,0.18);border:1px solid var(--accent);margin-bottom:8px">
+          <div style="font-size:13px;font-weight:800">⚡ 我方出戰：${userMatch.label} vs ${opp.name}</div>
+          <div style="font-size:11px;color:#e2e8f0;margin:4px 0 8px">開打前可先情蒐對手並至「陣容」微調輪換與戰術核心！</div>
+          <div style="display:flex;gap:5px">
+            <button class="btn btn-sm" style="flex:1" onclick="advancePlayIn(false)">🏀 開打附加賽第 ${pi.stage} 階段</button>
+            <button class="btn btn-sec btn-sm" onclick="showTeamModal('${opp.id}')">🔍 情蒐對手</button>
+          </div>
+        </div>
+      ` : `
+        <div class="grid-2" style="margin-bottom:8px">
+          <button class="btn btn-sm" onclick="advancePlayIn(false)">🏀 模擬附加賽第 ${pi.stage} 階段</button>
+          <button class="btn btn-sec btn-sm" onclick="advancePlayIn(true)">⚡ 一鍵完賽進入季後賽</button>
+        </div>
+      `}
+      <div class="grid-2" style="margin-bottom:6px">
+        ${pi.matches.map(m => {
+          const tA = getTeamById(m.aId), tB = getTeamById(m.bId);
+          return `
+            <div style="padding:6px;border-radius:8px;background:rgba(15,23,42,0.78);border:1px solid ${m.aId==='user'||m.bId==='user'?'var(--accent)':'var(--border)'};font-size:11px">
+              <div style="font-size:9px;color:var(--gold)">${m.label}</div>
+              <div><span class="clickable" onclick="showTeamModal('${tA.id}')">${tA.name}</span> (${tA.wins}-${tA.losses})</div>
+              <div>vs <span class="clickable" onclick="showTeamModal('${tB.id}')">${tB.name}</span> (${tB.wins}-${tB.losses})</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      ${pi.log.length ? `<div style="font-size:10px;color:var(--muted)">${pi.log.map(l => `<div>• ${l}</div>`).join('')}</div>` : ''}
+    </div>
+  `;
 }
 
 function getPlayoffRoundName(rd) {
@@ -2343,7 +2857,7 @@ function toggleDraftAuto() {
 }
 
 function scheduleDraftAutoTick() {
-  if (!UI.draftAuto || !G || G.phase !== 'offseason' || G.offseasonStep !== 2) {
+  if (!UI.draftAuto || !G || G.phase !== 'offseason' || G.offseasonStep !== 3) {
     stopDraftAuto();
     return;
   }
@@ -2363,6 +2877,175 @@ function scheduleDraftAutoTick() {
   }, 550);
 }
 
+function generateLotteryResults() {
+  const t1 = getStandings(1);
+  const lotIds = (G.lotteryTeamsOrder && G.lotteryTeamsOrder.length === 14)
+    ? [...G.lotteryTeamsOrder]
+    : t1.slice(-14).reverse().map(t => t.id);
+
+  // 真實 NBA 樂透抽籤：依機率抽出前 4 順位，其餘 10 隊按戰績倒序排第 5–14 順位
+  const pool = lotIds.map((id, idx) => ({ teamId: id, seed: idx + 1, weight: LOTTERY_ODDS[idx] || 0.5 }));
+  const top4 = [];
+  for (let draw = 0; draw < 4; draw++) {
+    const sumW = pool.reduce((s, x) => s + x.weight, 0);
+    let r = Math.random() * sumW, pickedIdx = 0;
+    for (let i = 0; i < pool.length; i++) {
+      r -= pool[i].weight;
+      if (r <= 0) { pickedIdx = i; break; }
+    }
+    top4.push(pool.splice(pickedIdx, 1)[0]);
+  }
+  const final14 = [...top4, ...pool].map((item, idx) => ({
+    pickNo: idx + 1,
+    origTeamId: item.teamId,
+    origSeed: item.seed,
+    odds: LOTTERY_ODDS[item.seed - 1] || 0.5,
+    jump: item.seed - (idx + 1)
+  }));
+  return { results: final14, revealedCount: 0, done: false }; // 倒數揭曉：14 -> 1
+}
+
+function buildDraftOrderFromLottery() {
+  ensureDraftPicks();
+  const nextSeason = G.season + 1;
+  const lot = G.lottery;
+  const t1 = getStandings(1);
+  const t2 = getStandings(2);
+  const user = getUserTeam();
+
+  const lotOrigOrder = lot ? lot.results.map(r => r.origTeamId) : t1.slice(-14).reverse().map(t => t.id);
+  const poOrigOrder = (G.playoffTeamsOrder && G.playoffTeamsOrder.length === 16)
+    ? [...G.playoffTeamsOrder]
+    : t1.filter(t => !lotOrigOrder.includes(t.id)).reverse().map(t => t.id);
+
+  let r1OrigIds = [...lotOrigOrder, ...poOrigOrder].slice(0, 30);
+  if (user.tier === 2 && !r1OrigIds.includes('user')) r1OrigIds.splice(10, 0, 'user');
+  r1OrigIds = r1OrigIds.slice(0, 30);
+
+  const r1 = r1OrigIds.map((origId, idx) => {
+    const pickNo = idx + 1;
+    const pk = G.draftPicks.find(x => x.season === nextSeason && x.round === 1 && x.origTeamId === origId);
+    let ownerId = pk ? pk.ownerTeamId : origId;
+    let protNote = '';
+
+    // 順位保護檢查！若原持有隊把籤送出且附帶保護，落在保護區間則留給原隊、下季轉讓
+    if (pk && ownerId !== origId && pk.protection > 0 && pickNo <= pk.protection) {
+      protNote = `🛡️ 觸發前${pk.protection}保護留隊`;
+      const prevOwner = ownerId;
+      ownerId = origId;
+      // 嘗試將隔年原隊首輪（無保護）補償轉移給原買方
+      const nextYrPk = G.draftPicks.find(x => x.season === nextSeason + 1 && x.round === 1 && x.origTeamId === origId && x.ownerTeamId === origId);
+      if (nextYrPk) { nextYrPk.ownerTeamId = prevOwner; nextYrPk.protection = 0; }
+      addNews('選秀動態', `🛡️ 選秀權保護觸發！#${pickNo} 順位保留給 ${getTeamById(origId)?.name}`, `因觸發前 ${pk.protection} 順位保護，籤權順延至下季補償！`, origId);
+    }
+    const ownerTm = getTeamById(ownerId) || getTeamById(origId);
+    const origTm = getTeamById(origId);
+    return {
+      teamId: ownerTm.id,
+      teamName: ownerTm.name,
+      abbr: ownerTm.abbr,
+      origAbbr: origTm ? origTm.abbr : ownerTm.abbr,
+      traded: ownerId !== origId,
+      protNote,
+      round: 1
+    };
+  });
+
+  const r2OrigIds = [...t2.slice().reverse().map(t => t.id), ...t1.slice(20).reverse().map(t => t.id)].slice(0, 20);
+  if (!r2OrigIds.includes('user')) r2OrigIds.push('user');
+  const r2 = r2OrigIds.map(origId => {
+    const pk = G.draftPicks.find(x => x.season === nextSeason && x.round === 2 && x.origTeamId === origId);
+    const ownerId = pk ? pk.ownerTeamId : origId;
+    const ownerTm = getTeamById(ownerId) || getTeamById(origId);
+    const origTm = getTeamById(origId);
+    return { teamId: ownerTm.id, teamName: ownerTm.name, abbr: ownerTm.abbr, origAbbr: origTm ? origTm.abbr : ownerTm.abbr, traded: ownerId !== origId, protNote: '', round: 2 };
+  });
+
+  G.draft.order = [...r1, ...r2];
+  // 消耗本屆已開獎選秀權
+  G.draftPicks = G.draftPicks.filter(pk => pk.season > nextSeason);
+}
+
+function revealLotteryStep(all = false) {
+  const lot = G.lottery;
+  if (!lot || lot.done) return;
+  if (all) lot.revealedCount = 14;
+  else lot.revealedCount = Math.min(14, lot.revealedCount + 1);
+  if (lot.revealedCount >= 14) {
+    lot.done = true;
+    buildDraftOrderFromLottery();
+    const top1 = lot.results[0];
+    const ownerSlot = G.draft.order[0];
+    addNews('選秀動態', `🎱 樂透開獎！${ownerSlot.teamName} 勇奪狀元籤（第 1 順位）`,
+      `${top1.jump > 0 ? `黑馬暴衝上升 ${top1.jump} 位！` : '順利鎖定狀元籤！'}（原戰績順位 #${top1.origSeed}，機率 ${top1.odds}%）`, ownerSlot.teamId);
+  }
+  saveGame(); render();
+}
+
+function decideTeamOption(pid, exercise) {
+  const user = getUserTeam();
+  const idx = (G.pendingOptions || []).findIndex(x => x.id === pid);
+  if (idx === -1) return;
+  const p = user.roster.find(x => x.id === pid);
+  G.pendingOptions.splice(idx, 1);
+  if (p) {
+    if (exercise) {
+      p.years = 1;
+      p.contractType = '標準保障約';
+      addNews('交易簽約', `✅ ${user.name} 執行 ${p.name} 的球隊選項 (TO)`, `以 $${p.salary}M 留隊 1 年。`, 'user', p.id);
+    } else {
+      user.roster = user.roster.filter(x => x.id !== pid);
+      p.years = 1; p.contractType = '標準保障約';
+      G.faPool.unshift(p);
+      addNews('交易簽約', `❌ ${user.name} 拒絕 ${p.name} 的球隊選項 (TO)`, `釋出 $${p.salary}M 薪資空間，球員進入自由市場。`, 'user', p.id);
+    }
+  }
+  saveGame(); render();
+}
+
+function finishOptionAndLotteryStep() {
+  if ((G.pendingOptions || []).length > 0) return alert('請先決定所有球隊選項（TO）是否執行！');
+  if (G.lottery && !G.lottery.done) return alert('請先完成樂透抽籤開獎！');
+  G.offseasonStep = 2;
+  saveGame(); render();
+}
+
+function decideRfaOffer(offerId, match) {
+  const user = getUserTeam();
+  const idx = (G.rfaOffers || []).findIndex(x => x.id === offerId);
+  if (idx === -1) return;
+  const offer = G.rfaOffers[idx];
+  const p = user.roster.find(x => x.id === offer.playerId);
+  const ai = getTeamById(offer.aiTeamId);
+  G.rfaOffers.splice(idx, 1);
+
+  if (p) {
+    if (match) {
+      p.salary = offer.salary;
+      p.years = offer.years;
+      p.contractType = '標準保障約';
+      p.morale = clamp((p.morale || 78) + 8, 30, 100);
+      addNews('交易簽約', `🛡️ 匹配報價！${user.name} 留住受限自由球員 ${p.name}`, `跟進 ${offer.aiTeamName} 開出的 ${offer.years}年 $${offer.salary}M 報價單！`, 'user', p.id);
+    } else {
+      user.roster = user.roster.filter(x => x.id !== offer.playerId);
+      p.salary = offer.salary;
+      p.years = offer.years;
+      p.contractType = '標準保障約';
+      if (ai) {
+        ai.roster.push(p);
+        if (ai.roster.length > MAX_REGULAR_ROSTER) {
+          ai.roster.sort((a, b) => b.ovr - a.ovr);
+          const cut = ai.roster.pop();
+          if (cut) { cut.years = 1; G.faPool.push(cut); }
+        }
+        autoBuildRotation(ai);
+      }
+      addNews('交易簽約', `🚪 放棄匹配！${p.name} 簽約加盟 ${offer.aiTeamName}`, `獲得 ${offer.years}年 $${offer.salary}M 合約，${user.name} 省下薪資空間。`, offer.aiTeamId, p.id);
+    }
+  }
+  saveGame(); render();
+}
+
 function enterOffseason() {
   stopDraftAuto();
   if (G.pendingTierChanges && G.pendingTierChanges.length) {
@@ -2373,17 +3056,39 @@ function enterOffseason() {
     G.pendingTierChanges = null;
   }
   G.phase = 'offseason';
-  G.offseasonStep = 1;
+  G.offseasonStep = 1; // 1:選項日與樂透, 2:球探, 3:選秀日, 4:簽約/RFA/訓練營, 5:自由市場
   G.faDay = 1;
   G.scoutPoints = 10 + G.facilities.analytics * 2;
   G.draft = generateDraftClass(G.season + 1);
-  G.draft.order = G.nextDraftOrder || G.teams.slice(0, 30).map(t => ({ teamId: t.id, teamName: t.name, abbr: t.abbr, round: 1 }));
+  G.draft.order = [];
   G.draft.currentPick = 0;
   G.draft.log = [];
   G.draftedRights = [];
+  G.pendingOptions = [];
+  G.rfaOffers = [];
+  G.lottery = generateLotteryResults();
 
   G.campSlotsLeft = 3;
   G.potentialCampUsed = false;
+
+  const user = getUserTeam();
+  // 先處理玩家陣容的 PO（球員選項）與 TO（球隊選項）
+  user.roster.filter(p => !p.stashed && p.years === 1).forEach(p => {
+    if (p.contractType === '球隊選項(TO)') {
+      G.pendingOptions.push({ id: p.id, name: p.name, pos: formatPos(p), ovr: p.ovr, age: p.age, salary: p.salary });
+    } else if (p.contractType === '球員選項(PO)') {
+      const fair = calcSalary(p.ovr, p.age, p.truePot, p.awards);
+      if (fair > p.salary * 1.08 || (p.morale || 78) < 62) {
+        p.years = 0; // 跳出成為自由球員
+        p.contractType = '標準保障約';
+        addNews('交易簽約', `📢 球員選項跳出！${p.name} 拒絕執行 $${p.salary}M 選項`, `市場預估身價達 $${fair}M，將進入續約／自由市場測試身價！`, 'user', p.id);
+      } else {
+        p.years = 2; // 執行選項，下方統一 -1 後保留 1 年
+        p.contractType = '標準保障約';
+        addNews('交易簽約', `📌 球員選項執行：${p.name} 選擇執行 $${p.salary}M 留隊 1 年`, '', 'user', p.id);
+      }
+    }
+  });
 
   G.teams.forEach(tm => {
     const dirInfo = FRANCHISE_DIRS[tm.direction || 'balanced'] || FRANCHISE_DIRS.balanced;
@@ -2391,18 +3096,19 @@ function enterOffseason() {
       const prevOvr = p.ovr;
       p.age++; p.fatigue = 0; p.injury = 0; p.loaned = false; p.formMod = 0; p.trainedThisOffseason = false;
       if (!p.stashed) p.isRookie = false;
-      p.years = Math.max(0, p.years - 1);
+      // 尚未決定 TO 的球員暫不扣減 years
+      const isPendingTO = tm.id === 'user' && G.pendingOptions.some(o => o.id === p.id);
+      if (!isPendingTO) p.years = Math.max(0, p.years - 1);
       p.birdYears = (p.birdYears || 0) + 1;
 
       const isLateBloomer = p.devTrait === '大器晚成';
       const maxGrowAge = isLateBloomer ? 28 : 25;
 
       if (p.age <= maxGrowAge && p.ovr < p.truePot) {
-        // 隨機性成長引擎：可能休賽季大爆發、穩定進步，也可能停滯撞牆
         const roll = Math.random();
         let mult = 1.0;
-        if (roll < 0.16) mult = 1.65;      // 休賽季大爆發
-        else if (roll < 0.34) mult = 0.25; // 成長撞牆停滯
+        if (roll < 0.16) mult = 1.65;
+        else if (roll < 0.34) mult = 0.25;
         if (tm.groomId === p.id) mult *= 1.3;
         mult *= dirInfo.youthMult;
 
@@ -2428,7 +3134,32 @@ function enterOffseason() {
     });
   });
 
-  // 補充新一批休賽季自由球員（保留原本自由市場內未簽約球員最多 25 人 + 新加入 25 人）
+  // 為玩家到期的 RFA 新秀約生成 AI 報價單（Offer Sheet）供匹配決策！
+  const aiSuitorPool = G.teams.filter(t => t.id !== 'user' && t.tier === user.tier);
+  user.roster.filter(p => !p.stashed && p.years === 0 && p.contractType === 'RFA新秀約').forEach(p => {
+    if (p.ovr >= 72 && aiSuitorPool.length > 0 && Math.random() < 0.78) {
+      const suitor = pick(aiSuitorPool);
+      const fair = calcSalary(p.ovr, p.age, p.truePot, p.awards);
+      const isPoison = p.ovr >= 78 && Math.random() < 0.45;
+      const offerSal = Math.round(fair * (isPoison ? 1.22 : 1.06) * 10) / 10;
+      const yrs = isPoison ? 4 : 3;
+      G.rfaOffers.push({
+        id: 'rfa_' + p.id,
+        playerId: p.id,
+        playerName: p.name,
+        pos: formatPos(p),
+        ovr: p.ovr,
+        aiTeamId: suitor.id,
+        aiTeamName: suitor.name,
+        salary: offerSal,
+        years: yrs,
+        isPoison
+      });
+      addNews('交易簽約', `📄 RFA 報價單！${suitor.name} 對 ${p.name} 開出 ${yrs}年 $${offerSal}M`, isPoison ? '⚠️ 毒藥溢價合約！須於新秀與合約階段決定是否匹配！' : '須決定匹配留人或放棄省空間。', suitor.id, p.id);
+    }
+  });
+
+  // 補充新一批休賽季自由球員
   const keptFa = (G.faPool || []).filter(p => p.age < 37).slice(0, 25);
   const freshFa = [];
   for (let i = 0; i < 20; i++) freshFa.push(genPlayer({ targetOvr: rand(68, 88), age: rand(23, 33) }));
@@ -2437,7 +3168,7 @@ function enterOffseason() {
     ov.isOverseasStar = true; freshFa.push(ov);
   }
   G.faPool = [...freshFa, ...keptFa];
-  addNews('選秀動態', `第 ${G.season + 1} 屆選秀球探報告出爐：${G.draft.grade}`, `60 名新秀待選，請先進行球探試訓再進入選秀日！`);
+  addNews('選秀動態', `🎱 第 ${G.season + 1} 屆樂透抽籤與合約選項日啟動！`, `本屆選秀評級：${G.draft.grade}，快去開獎爭奪狀元籤！`);
   saveGame(); render();
 }
 
@@ -2452,7 +3183,7 @@ function scoutProspect(id) {
 }
 
 function startDraftDay() {
-  G.offseasonStep = 2;
+  G.offseasonStep = 3;
   UI.draftAuto = false;
   addNews('選秀動態', `🎓 第 ${G.season + 1} 屆選秀大會正式開場！`, '可點擊「自動進行選秀」即時觀看各隊輪流挑人，輪到你時將自動暫停。');
   saveGame(); render();
@@ -2527,7 +3258,7 @@ function finishDraftToSigning() {
     addNews('選秀動態', `🌱 ${G.draft.prospects.length} 名落選新秀已進入自由市場待命`, '可於自由市場與季中隨時低薪撿寶！');
     G.draft.prospects = [];
   }
-  G.offseasonStep = 3;
+  G.offseasonStep = 4;
   saveGame(); render();
 }
 
@@ -2563,7 +3294,8 @@ function decideRookie(pid, action) {
 
 function openFreeAgencyStep() {
   if (G.draftedRights.length > 0) return alert(`你還有 ${G.draftedRights.length} 名選中新秀尚未決定「簽約／放養／放棄」，請先處理完畢！`);
-  G.offseasonStep = 4;
+  if ((G.rfaOffers || []).length > 0) return alert(`你還有 ${G.rfaOffers.length} 份 RFA 報價單尚未決定「匹配／放棄」，請先處理完畢！`);
+  G.offseasonStep = 5;
   G.faDay = 1;
   addNews('交易簽約', '💼 休賽季自由市場正式開啟！', '訓練營上限 20 人，開季截止日前需裁員至 15 人（含）以內。');
   saveGame(); render();
@@ -2704,6 +3436,27 @@ function signFaPlayer(id, mode = 'cap') {
   saveGame(); render();
 }
 
+function autoSignMinToFill(targetCount = 10) {
+  const user = getUserTeam();
+  let added = 0;
+  const sorted = [...G.faPool].sort((a, b) => a.salary - b.salary || b.ovr - a.ovr);
+  for (const p of sorted) {
+    if (user.roster.filter(x => !x.stashed).length >= targetCount) break;
+    const idx = G.faPool.findIndex(x => x.id === p.id);
+    if (idx === -1) continue;
+    p.salary = Math.min(p.salary, 2.0);
+    p.years = 1;
+    p.birdYears = 1;
+    user.roster.push(p);
+    G.faPool.splice(idx, 1);
+    added++;
+  }
+  if (added > 0) {
+    addNews('交易簽約', `🖊️ ${user.name} 以底薪簽下 ${added} 名自由球員補齊開季輪換`, '', 'user');
+  }
+  saveGame(); render();
+}
+
 function openRosterCutModal() {
   const user = getUserTeam();
   const active = user.roster.filter(p => !p.stashed);
@@ -2739,8 +3492,11 @@ function startNextSeason() {
   expired.forEach(p => { p.years = 1; G.faPool.unshift(p); });
   user.roster = user.roster.filter(p => p.years > 0 || p.stashed);
 
-  // NBA 開季前 15 人名單強制檢查！超過 15 人時彈出開季裁員視窗
+  // NBA 開季前名單人數檢查：至少 8 人、最多 15 人
   const activeCnt = user.roster.filter(p => !p.stashed).length;
+  if (activeCnt < 8) {
+    return alert(`開季前至少需簽滿 8 名一軍球員（目前僅 ${activeCnt} 人）！請從上方自由市場簽人，或點「⚡ 一鍵底薪補滿至 10 人」。`);
+  }
   if (activeCnt > MAX_REGULAR_ROSTER) {
     saveGame();
     render();
@@ -2769,6 +3525,8 @@ function startNextSeason() {
   } else {
     addNews('聯盟焦點', `🏀 第 ${G.season} 賽季 82 場例行賽開打！`, '各隊 15 人開季名單定案，全新賽季正式展開！');
   }
+  G.playIn = null; G.lottery = null; G.pendingOptions = []; G.rfaOffers = [];
+  ensureDraftPicks();
   saveGame(); render();
 }
 
@@ -2788,29 +3546,66 @@ function executeTrade() {
   if (!ai) return;
   const myP = user.roster.filter(p => UI.tradeMyIds.includes(p.id));
   const aiP = ai.roster.filter(p => UI.tradeAiIds.includes(p.id));
-  if (!myP.length || !aiP.length) return alert('雙方請至少各選 1 名球員！');
+  const myPicks = G.draftPicks.filter(pk => pk.ownerTeamId === 'user' && UI.tradeMyPickIds.includes(pk.id));
+  const aiPicks = G.draftPicks.filter(pk => pk.ownerTeamId === ai.id && UI.tradeAiPickIds.includes(pk.id));
+
+  if (!myP.length && !myPicks.length) return alert('我方請至少選擇 1 名球員或 1 枚選秀權！');
+  if (!aiP.length && !aiPicks.length) return alert('對方請至少選擇 1 名球員或 1 枚選秀權！');
   if (aiP.some(p => p.ntc)) return alert('對方球員具不可交易條款（NTC）！');
+
+  // NBA 史泰平條款檢查（雙方皆不可連續兩年無任何首輪籤）
+  if (myPicks.some(pk => pk.round === 1) && violatesStepienRule('user', UI.tradeMyPickIds)) {
+    return alert('🚫 違反 NBA 史泰平條款（Stepien Rule）：不可讓球隊在連續兩個未來賽季都沒有任何首輪選秀權！');
+  }
+  if (aiPicks.some(pk => pk.round === 1) && violatesStepienRule(ai.id, UI.tradeAiPickIds)) {
+    return alert(`🚫 ${ai.name} 受限於史泰平條款（Stepien Rule），無法連續兩年送出所有首輪籤！`);
+  }
 
   const maxR = G.phase === 'offseason' ? MAX_CAMP_ROSTER : MAX_REGULAR_ROSTER;
   const newActiveCnt = user.roster.filter(p => !p.stashed).length - myP.length + aiP.length;
   if (newActiveCnt > maxR) return alert(`交易後名單將達 ${newActiveCnt} 人，超過上限 ${maxR} 人！`);
+  if (newActiveCnt < 8) return alert('交易後名單至少需保留 8 人！');
 
   const mySal = myP.reduce((s, p) => s + p.salary, 0), aiSal = aiP.reduce((s, p) => s + p.salary, 0);
   const cap = getCapInfo(user);
-  if (cap.payroll > cap.soft && aiSal > mySal * 1.25 + 2.5) {
+  if (aiSal > 0 && cap.payroll - mySal + aiSal > cap.soft && aiSal > mySal * 1.25 + 2.5) {
     return alert(`CBA 薪資配平失敗！送出 $${mySal.toFixed(1)}M 最多換回 $${(mySal * 1.25 + 2.5).toFixed(1)}M。`);
   }
-  const sortedMy = myP.map(calcTradeValue).sort((a, b) => b - a);
-  const myVal = sortedMy.reduce((s, v, idx) => s + v * (idx===0?1:idx===1?0.95:0.6), 0);
-  const aiVal = aiP.map(calcTradeValue).reduce((s, v) => s + v, 0);
-  if (myVal < aiVal * 0.92) return alert(`AI 拒絕交易！（我方籌碼估值 ${Math.round(myVal)} < 對方要價 ${Math.round(aiVal * 0.92)}）`);
 
+  // 計算雙方總籌碼價值（球員 + 選秀權含保護折現）
+  const sortedMyP = myP.map(calcTradeValue).sort((a, b) => b - a);
+  const myPlayerVal = sortedMyP.reduce((s, v, idx) => s + v * (idx===0?1:idx===1?0.95:0.65), 0);
+  const myPickVal = myPicks.reduce((s, pk) => {
+    const tempPk = pk.round === 1 && pk.origTeamId === 'user' ? { ...pk, protection: Number(UI.tradePickProt) || 0 } : pk;
+    return s + calcPickValue(tempPk, ai);
+  }, 0);
+  const myVal = myPlayerVal + myPickVal;
+
+  const aiPlayerVal = aiP.map(calcTradeValue).reduce((s, v) => s + v, 0);
+  const aiPickVal = aiPicks.reduce((s, pk) => s + calcPickValue(pk, ai), 0);
+  const aiVal = aiPlayerVal + aiPickVal;
+
+  if (myVal < aiVal * 0.92) {
+    return alert(`AI 拒絕交易！（我方籌碼估值 ${Math.round(myVal)} < 對方要價 ${Math.round(aiVal * 0.92)}）\n提示：可加碼未來首輪籤提高報價！`);
+  }
+
+  // 執行球員與選秀權轉移
   user.roster = user.roster.filter(p => !UI.tradeMyIds.includes(p.id)).concat(aiP);
   ai.roster = ai.roster.filter(p => !UI.tradeAiIds.includes(p.id)).concat(myP);
-  user.chemistry = Math.max(45, user.chemistry - 8);
-  autoBuildRotation(user); autoBuildRotation(ai);
-  addNews('交易簽約', `🔄 重磅交易！${user.name} 與 ${ai.name} 完成互換`, `${user.name} 送出 ${myP.map(x=>x.name).join('、')}，換來 ${aiP.map(x=>x.name).join('、')}。`, ai.id);
-  UI.tradeMyIds = []; UI.tradeAiIds = [];
+  myPicks.forEach(pk => {
+    if (pk.round === 1 && pk.origTeamId === 'user') pk.protection = Number(UI.tradePickProt) || 0;
+    pk.ownerTeamId = ai.id;
+  });
+  aiPicks.forEach(pk => { pk.ownerTeamId = 'user'; });
+
+  if (myP.length || aiP.length) {
+    user.chemistry = Math.max(45, user.chemistry - 6);
+    autoBuildRotation(user); autoBuildRotation(ai);
+  }
+  const myAssetsTxt = [...myP.map(x=>x.name), ...myPicks.map(formatPickLabel)].join('、');
+  const aiAssetsTxt = [...aiP.map(x=>x.name), ...aiPicks.map(formatPickLabel)].join('、');
+  addNews('交易簽約', `🔄 重磅交易！${user.name} 與 ${ai.name} 完成互換`, `${user.name} 送出 ${myAssetsTxt}，換來 ${aiAssetsTxt}。`, ai.id);
+  UI.tradeMyIds = []; UI.tradeAiIds = []; UI.tradeMyPickIds = []; UI.tradeAiPickIds = [];
   saveGame(); render();
 }
 
@@ -2892,6 +3687,26 @@ function importSave() {
 }
 
 // ===== Modals =====
+function jumpToTeamStats(tid) {
+  closeModal();
+  UI.tab = 'home';
+  UI.homeSub = 'stats';
+  UI.statsView = 'team';
+  UI.statsTeamId = tid || 'user';
+  render();
+}
+
+function jumpToTradeTarget(tid, playerId = null) {
+  if (!tid || tid === 'user') return;
+  closeModal();
+  UI.tab = 'trade';
+  UI.tradeSub = 'trade';
+  UI.tradeTargetTeamId = tid;
+  UI.tradeAiIds = playerId ? [playerId] : [];
+  UI.tradeAiPickIds = [];
+  render();
+}
+
 function showTeamModal(tid) {
   const tm = getTeamById(tid); if (!tm) return;
   const cap = getCapInfo(tm), ev = evaluateLineup(tm), ts = tm.teamStats || emptyTeamStats(), gp = ts.gp || 0;
@@ -2917,11 +3732,16 @@ function showTeamModal(tid) {
       <div class="stat-box"><div class="stat-lbl">淨勝分</div><div class="stat-val" style="color:${Number(net)>=0?'var(--green)':'var(--red)'}">${Number(net)>0?'+':''}${net}</div></div>
       <div class="stat-box"><div class="stat-lbl">薪資/人數</div><div class="stat-val" style="font-size:11px;color:var(--gold)">$${cap.payroll}M/${cap.activeCount}人</div></div>
     </div>
-    <div style="margin-bottom:10px">
+    <div style="margin-bottom:8px">
       <span class="tag">均高 ${ev.avgHeight}cm</span>
       <span class="tag">均展 ${ev.avgWingspan}cm</span>
       <span class="tag gold">戰力 ${Math.round(ev.power)}</span>
       <span class="tag green">三分 ${tpPct}</span>
+      <span class="tag">選秀權 ${getTeamPicks(tm.id).length} 枚</span>
+    </div>
+    <div style="display:flex;gap:6px;margin-bottom:10px">
+      <button class="btn btn-sec btn-sm" style="flex:1" onclick="jumpToTeamStats('${tm.id}')">📊 單隊完整數據表</button>
+      ${tm.id !== 'user' ? `<button class="btn btn-sm" style="flex:1" onclick="jumpToTradeTarget('${tm.id}')">🔄 去交易機找他談</button>` : ''}
     </div>
     <div class="card" style="padding:10px">
       <div class="card-title">球隊完整名單（點擊球員看詳情）</div>
@@ -2952,6 +3772,10 @@ function showPlayerModal(pid) {
     if (!p && G.faPool) p = G.faPool.find(x => x.id === pid);
     if (!p && G.draftedRights) p = G.draftedRights.find(x => x.id === pid);
     if (!p && G.draft && G.draft.prospects) { const f = G.draft.prospects.find(x => x.id === pid); if (f) { p = f; isProspect = true; } }
+  }
+  if (!p && UI.fantasyDraft) {
+    p = UI.fantasyDraft.pool.find(x => x.id === pid);
+    if (!p) UI.fantasyDraft.teams.forEach(t => { const f = t.roster.find(x => x.id === pid); if (f) { p = f; ownerTeam = t; } });
   }
   if (!p && UI.initPool) p = UI.initPool.find(x => x.id === pid);
   if (!p) return;
@@ -3049,7 +3873,14 @@ function showPlayerModal(pid) {
         ${isExtensionEligible(p) ? `<button class="btn btn-sm" onclick="openExtensionModal('${p.id}')">✍️ 提前續約談判</button>` : `<button class="btn btn-sec btn-sm" disabled>${p.extRejected?'本季已拒續約':'尚不符續約年限'}</button>`}
       </div>
     ` : ''}
-    ${inInit ? `<button class="btn ${initPicked?'btn-sec':''} btn-block" onclick="toggleInitPick('${p.id}');closeModal()">${initPicked ? '✖ 取消簽約' : `✅ 簽約加入創隊陣容 ($${p.salary}M)`}</button>` : ''}
+    ${inInit && UI.fantasyDraft ? (() => {
+      const fd = UI.fantasyDraft, curS = fd.order[fd.currentPick];
+      const inPool = fd.pool.some(x => x.id === p.id);
+      if (inPool && curS && curS.teamId === 'user') {
+        return `<button class="btn btn-block" onclick="fantasyUserPick('${p.id}');closeModal()">🎯 第 ${curS.round} 輪選中 ${p.name}</button>`;
+      }
+      return '';
+    })() : inInit ? `<button class="btn ${initPicked?'btn-sec':''} btn-block" onclick="toggleInitPick('${p.id}');closeModal()">${initPicked ? '✖ 取消簽約' : `✅ 簽約加入擴編陣容 ($${p.salary}M)`}</button>` : ''}
   `);
 }
 
@@ -3060,7 +3891,7 @@ function closeModal() { document.getElementById('modalBackdrop').classList.remov
 function toggleInitPick(id) {
   const idx = UI.initSelected.indexOf(id);
   if (idx >= 0) UI.initSelected.splice(idx, 1);
-  else { if (UI.initSelected.length >= 15) return alert('創隊最多先簽 15 人！'); UI.initSelected.push(id); }
+  else { if (UI.initSelected.length >= 10) return alert('擴編班底最多先挑 10 人，請保留名額給選秀新秀與自由市場！'); UI.initSelected.push(id); }
   render();
 }
 
@@ -3068,18 +3899,134 @@ function autoFillInit() {
   const cap = UI.initTier === 1 ? 120 : 45;
   const sorted = [...UI.initPool].sort((a, b) => a.salary - b.salary);
   for (const p of sorted) {
-    if (UI.initSelected.length >= 12) break;
+    if (UI.initSelected.length >= 6) break;
     if (UI.initSelected.includes(p.id)) continue;
     const used = UI.initPool.filter(x => UI.initSelected.includes(x.id)).reduce((s, x) => s + x.salary, 0);
-    if (used + p.salary <= cap) UI.initSelected.push(p.id);
+    if (used + p.salary <= cap * 0.65) UI.initSelected.push(p.id);
   }
   render();
 }
 
+function renderFantasyDraftWizard() {
+  const fd = UI.fantasyDraft;
+  const userTm = fd.teams.find(t => t.id === 'user');
+  const curSlot = fd.order[fd.currentPick];
+  const isDone = !curSlot || fd.pool.length === 0;
+  const isUserTurn = !isDone && curSlot.teamId === 'user';
+  const nextUserIdx = fd.order.findIndex((s, i) => i >= fd.currentPick && s.teamId === 'user');
+  const picksUntilUser = nextUserIdx >= 0 ? (nextUserIdx - fd.currentPick) : -1;
+  const usedSal = userTm.roster.reduce((s, p) => s + p.salary, 0);
+
+  let filtered = fd.pool.filter(p => UI.initPosFilter === 'ALL' || hasPos(p, UI.initPosFilter));
+  if (UI.initArchFilter !== 'ALL') filtered = filtered.filter(p => p.arch === UI.initArchFilter);
+  filtered.sort((a, b) =>
+    UI.initSort === 'ovr' ? b.ovr - a.ovr :
+    UI.initSort === 'pot' ? b.truePot - a.truePot :
+    UI.initSort === 'phys' ? (b.height + b.wingspan) - (a.height + a.wingspan) :
+    UI.initSort === 'three' ? b.stats.three - a.stats.three :
+    a.age - b.age
+  );
+
+  document.getElementById('app').innerHTML = `
+    <div class="topbar">
+      <div class="topbar-row">
+        <div class="team-badge"><div class="team-dot" style="background:${userTm.color}">${userTm.abbr}</div>S 型夢幻選秀 (${fd.teamCount}隊)</div>
+        <span class="pill gold">我方已選 ${userTm.roster.length}/${fd.rounds}</span>
+      </div>
+    </div>
+    <div class="container">
+      <div class="card" style="border-color:${isUserTurn?'var(--gold)':'var(--border)'};background:${isUserTurn?'rgba(251,191,36,0.12)':'linear-gradient(145deg, rgba(17,24,39,0.96), rgba(30,41,59,0.76))'}">
+        <div class="card-title">
+          <span>${isDone ? '🏁 12 輪 S 型夢幻選秀全部完成！' : `第 ${curSlot.round}/${fd.rounds} 輪 • 總第 ${curSlot.overall} 順位`}</span>
+          <span class="pill">首輪順位 #${fd.userSlotNo}</span>
+        </div>
+        ${isDone ? `
+          <div style="font-size:12px;color:var(--green);margin-bottom:10px">全聯盟 ${fd.teamCount} 支球隊均已挑滿 12 人，剩餘 ${fd.pool.length} 名球員將進入開季自由市場待命！</div>
+          <button class="btn btn-block" onclick="launchGameFromFantasyDraft()">🚀 正式開啟第 1 賽季 82 場例行賽</button>
+        ` : isUserTurn ? `
+          <div style="font-size:13px;font-weight:800;color:var(--gold);margin-bottom:6px">🔔 輪到你選秀！請從下方挑選第 ${curSlot.round} 輪球員</div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-sec btn-xs" onclick="if(confirm('將剩餘輪次全數交由 AI 依位置平衡自動選完？')) finishFantasyWithAi()">⚡ 剩餘輪次交給 AI 補完</button>
+            <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="if(confirm('取消本次夢幻選秀回到創隊設定？')){stopFantasyAuto();UI.fantasyDraft=null;render();}">取消返回</button>
+          </div>
+        ` : `
+          <div style="font-size:12px;margin-bottom:8px">
+            目前選秀：<strong>${curSlot.teamName}</strong>（${picksUntilUser >= 0 ? `距離輪到你還有 <strong style="color:var(--gold)">${picksUntilUser}</strong> 順位` : '我方已選完'}）
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-sm" style="flex:1" onclick="simFantasyToUser()">⏭️ 跳至我方選秀</button>
+            <button class="btn btn-sec btn-sm" onclick="toggleFantasyAuto()">${UI.fantasyAuto ? '⏸️ 暫停' : '▶️ 即時播放'}</button>
+            <button class="btn btn-sec btn-sm" onclick="finishFantasyWithAi()">⚡ 全部自動選完</button>
+          </div>
+        `}
+      </div>
+
+      ${userTm.roster.length > 0 ? `
+        <div class="card" style="padding:10px">
+          <div class="card-title"><span>📋 我方已選陣容 (${userTm.roster.length}/${fd.rounds})</span><span style="font-size:11px;color:var(--gold)">總薪資 $${usedSal.toFixed(1)}M</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            ${userTm.roster.map((p, idx) => `<span class="tag ${p.unicornTag?'gold':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">R${idx+1} ${p.pos} ${p.name}(${p.ovr})</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${fd.log.length > 0 ? `
+        <div class="card" style="padding:10px">
+          <div class="card-title" style="margin-bottom:6px">📜 最新選秀戰報</div>
+          <div style="max-height:82px;overflow-y:auto;font-size:11px;color:var(--muted)">
+            ${fd.log.slice(0, 10).map(l => `<div>#${l.overall}(R${l.round}) <strong style="color:${l.teamId==='user'?'var(--gold)':'#e2e8f0'}">${l.teamName}</strong> 選中 ${formatPos(l.player)} <span class="clickable" onclick="showPlayerModal('${l.player.id}')">${l.player.name}</span> (OVR ${l.player.ovr})</div>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${!isDone ? `
+        <div class="card">
+          <div class="card-title"><span>🌟 夢幻選秀待選大池（剩餘 ${fd.pool.length} 人）</span><span style="font-size:10px;color:var(--cyan)">點球員看詳情</span></div>
+          <div class="subtabs">
+            ${['ALL',...POSITIONS].map(pos => `<button class="subtab ${UI.initPosFilter===pos?'active':''}" onclick="UI.initPosFilter='${pos}';render()">${pos==='ALL'?'全部':pos}</button>`).join('')}
+          </div>
+          <div class="grid-2" style="margin-bottom:8px">
+            <select onchange="UI.initArchFilter=this.value;render()">
+              <option value="ALL">全部 12 種特色球風</option>
+              ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.initArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
+            </select>
+            <select onchange="UI.initSort=this.value;render()">
+              <option value="ovr" ${UI.initSort==='ovr'?'selected':''}>總評高→低</option>
+              <option value="pot" ${UI.initSort==='pot'?'selected':''}>潛力上限高→低</option>
+              <option value="phys" ${UI.initSort==='phys'?'selected':''}>身高／臂展天賦</option>
+              <option value="three" ${UI.initSort==='three'?'selected':''}>三分外線</option>
+              <option value="age" ${UI.initSort==='age'?'selected':''}>年齡低→高</option>
+            </select>
+          </div>
+          <div style="max-height:46vh;overflow-y:auto">
+            ${filtered.slice(0, 45).map(p => `
+              <div class="p-row" style="border-color:${p.unicornTag?'rgba(192,132,252,0.55)':'var(--border)'}">
+                <div class="ovr-badge ${p.ovr>=85?'ovr-gold':p.ovr>=78?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
+                <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
+                  <div style="font-weight:800;font-size:12px">${p.name} <span class="tag">${formatPos(p)}</span>${p.unicornTag ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : `<span class="tag gold">${p.arch}</span>`}</div>
+                  <div style="font-size:11px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • ${p.age}歲 • 潛力:${p.truePot}</div>
+                  <div style="font-size:10px;color:var(--muted)">三分:${p.stats.three} 組織:${p.stats.play} 單防:${p.stats.perDef} 護框:${p.stats.rimDef} • $${p.salary}M</div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:4px">
+                  <button class="btn btn-xs" ${!isUserTurn?'disabled':''} onclick="fantasyUserPick('${p.id}')">選中</button>
+                  <button class="btn btn-sec btn-xs" onclick="showPlayerModal('${p.id}')">詳情</button>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderInitWizard() {
+  if (UI.fantasyDraft) { renderFantasyDraftWizard(); return; }
+
   const cap = UI.initTier === 1 ? 120 : 45;
   const sel = UI.initPool.filter(p => UI.initSelected.includes(p.id));
   const used = sel.reduce((s, p) => s + p.salary, 0);
+  const avgOvr = sel.length ? Math.round(sel.reduce((s, p) => s + p.ovr, 0) / sel.length) : 0;
   const avgThree = sel.length ? Math.round(sel.reduce((s, p) => s + p.stats.three, 0) / sel.length) : 0;
   const avgH = sel.length ? Math.round(sel.reduce((s, p) => s + p.height, 0) / sel.length) : 0;
   const avgWs = sel.length ? Math.round(sel.reduce((s, p) => s + p.wingspan, 0) / sel.length) : 0;
@@ -3091,13 +4038,25 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 13.3 創隊 (30隊82場)</div>
-        <span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.3 創隊 (雙模式)</div>
+        ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
     <div class="container">
       <div class="card">
-        <div class="card-title">1. 球隊設定與開局層級</div>
+        <div class="card-title">1. 選擇開局創隊模式</div>
+        <div class="grid-2" style="margin-bottom:10px">
+          <button onclick="UI.initMode='expansion';render()" style="text-align:left;padding:10px;border-radius:11px;cursor:pointer;border:1px solid ${UI.initMode==='expansion'?'var(--accent)':'var(--border)'};background:${UI.initMode==='expansion'?'var(--accent-soft)':'rgba(15,23,42,0.75)'};color:var(--text)">
+            <div style="font-size:13px;font-weight:900">🌱 擴編新軍挑戰</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:3px">其他 29 隊已成形，從未受保護人才庫白手起家（無超巨），適合打磨養成、逐步爬升闖關！</div>
+          </button>
+          <button onclick="UI.initMode='fantasy';render()" style="text-align:left;padding:10px;border-radius:11px;cursor:pointer;border:1px solid ${UI.initMode==='fantasy'?'var(--accent)':'var(--border)'};background:${UI.initMode==='fantasy'?'var(--accent-soft)':'rgba(15,23,42,0.75)'};color:var(--text)">
+            <div style="font-size:13px;font-weight:900">⚡ 30隊 S 型夢幻選秀</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:3px">全聯盟打散重洗，30 隊依隨機順位進行 12 輪蛇形選秀（含 5 位歷史傳奇奇才），公平起跑！</div>
+          </button>
+        </div>
+
+        <div class="card-title" style="margin-top:4px">2. 球隊設定與層級</div>
         <div class="grid-2" style="margin-bottom:8px">
           <div><label style="font-size:11px;color:var(--muted)">球隊名稱</label><input value="${UI.initName}" onchange="UI.initName=this.value" /></div>
           <div><label style="font-size:11px;color:var(--muted)">縮寫</label><input value="${UI.initAbbr}" maxlength="4" onchange="UI.initAbbr=this.value" /></div>
@@ -3127,57 +4086,72 @@ function renderInitWizard() {
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-title"><span>2. 100人特色市場選才</span><span style="font-size:11px;color:var(--cyan)">點球員看 12 項細項</span></div>
-        <div class="grid-4" style="margin-bottom:8px">
-          <div class="stat-box"><div class="stat-lbl">均高/均展</div><div class="stat-val" style="font-size:12px;color:var(--gold)">${avgH}/${avgWs}</div></div>
-          <div class="stat-box"><div class="stat-lbl">外線均值</div><div class="stat-val" style="color:var(--cyan)">${avgThree}</div></div>
-          <div class="stat-box"><div class="stat-lbl">已簽</div><div class="stat-val">${sel.length}/15</div></div>
-          <div class="stat-box"><div class="stat-lbl">剩餘空間</div><div class="stat-val" style="font-size:12px">$${(cap-used).toFixed(1)}M</div></div>
+      ${UI.initMode === 'fantasy' ? `
+        <div class="card" style="border-color:var(--gold);background:rgba(251,191,36,0.08)">
+          <div class="card-title">⚡ ${UI.initTier===1?'30 隊':'10 隊'} S 型夢幻選秀規則說明</div>
+          <div style="font-size:12px;color:#e2e8f0;line-height:1.6;margin-bottom:12px">
+            • 系統將隨機抽出你的首輪順位（第 1～${UI.initTier===1?30:10} 順位），採標準 <strong>S 型蛇形順序</strong>（第 1 輪 1→${UI.initTier===1?30:10}、第 2 輪 ${UI.initTier===1?30:10}→1）共選 <strong>12 輪</strong>。<br>
+            • 全聯盟 ${UI.initTier===1?'400 名球員（含 5 位歷史傳奇奇才）':'160 名球員'} 開放所有球隊公平競逐，AI 也會依位置需求與潛力搶人。<br>
+            • 選秀過程可隨時「跳至我方順位」或把後段輪次交給 AI 自動補齊。
+          </div>
+          <button class="btn btn-block" onclick="startFantasyDraftSession()">🎲 抽籤決定順位，立即進入 S 型夢幻選秀！</button>
         </div>
-        <div style="display:flex;gap:6px;margin-bottom:8px">
-          <button class="btn btn-sec btn-sm" onclick="autoFillInit()">⚡ 智慧補足</button>
-          <button class="btn btn-sm" style="flex:1" onclick="initNewGame()" ${sel.length<8||used>cap?'disabled':''}>🚀 完成組隊進入 30 隊聯盟</button>
-        </div>
-        <div class="subtabs">
-          ${['ALL',...POSITIONS].map(pos => `<button class="subtab ${UI.initPosFilter===pos?'active':''}" onclick="UI.initPosFilter='${pos}';render()">${pos==='ALL'?'全部':pos}</button>`).join('')}
-        </div>
-        <div class="grid-2" style="margin-bottom:8px">
-          <select onchange="UI.initArchFilter=this.value;render()">
-            <option value="ALL">全部 12 種特色球風</option>
-            ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.initArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
-          </select>
-          <select onchange="UI.initSort=this.value;render()">
-            <option value="ovr" ${UI.initSort==='ovr'?'selected':''}>總評高→低</option>
-            <option value="phys" ${UI.initSort==='phys'?'selected':''}>身高／臂展天賦</option>
-            <option value="three" ${UI.initSort==='three'?'selected':''}>三分外線</option>
-            <option value="pot" ${UI.initSort==='pot'?'selected':''}>潛力上限</option>
-            <option value="sal" ${UI.initSort==='sal'?'selected':''}>年薪低→高</option>
-          </select>
-        </div>
-        <div style="max-height:46vh;overflow-y:auto">
-          ${filtered.map(p => {
-            const picked = UI.initSelected.includes(p.id);
-            return `
-              <div class="p-row" style="border-color:${picked?'var(--accent)':'var(--border)'}">
-                <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
-                <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-weight:800;font-size:12px">${p.name} <span class="tag">${formatPos(p)}</span>${p.unicornTag ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : `<span class="tag gold">${p.arch}</span>`}</div>
-                  <div style="font-size:11px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} ${p.physTrait?`<span style="color:var(--gold)">(${p.physTrait})</span>`:''}</div>
-                  <div style="font-size:10px;color:var(--muted)">${p.age}歲 • 潛力:${p.truePot} • 三分:${p.stats.three} 單防:${p.stats.perDef} 護框:${p.stats.rimDef}</div>
-                </div>
-                <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-                  <div style="font-weight:800;font-size:12px;color:var(--gold)">$${p.salary}M</div>
-                  <div style="display:flex;gap:4px">
-                    <button class="btn btn-sec btn-xs" onclick="showPlayerModal('${p.id}')">詳情</button>
-                    <button class="btn btn-xs ${picked?'':'btn-sec'}" onclick="toggleInitPick('${p.id}')">${picked?'已簽':'簽約'}</button>
+      ` : `
+        <div class="card">
+          <div class="card-title"><span>3. 擴編選秀班底（可挑 0–10 人，留空間選秀＋自由市場）</span><span style="font-size:11px;color:var(--gold)">均 OVR ${avgOvr || '-'}</span></div>
+          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+            擴編新軍將於<strong>休賽季成軍</strong>：先從下方未受保護人才庫挑 0–10 名班底，接著直接參與<strong>創隊樂透抽籤＋第 1 屆選秀</strong>，最後在<strong>自由市場</strong>補滿陣容開啟第 1 賽季！
+          </div>
+          <div class="grid-4" style="margin-bottom:8px">
+            <div class="stat-box"><div class="stat-lbl">均高/均展</div><div class="stat-val" style="font-size:12px;color:var(--gold)">${avgH}/${avgWs}</div></div>
+            <div class="stat-box"><div class="stat-lbl">外線均值</div><div class="stat-val" style="color:var(--cyan)">${avgThree}</div></div>
+            <div class="stat-box"><div class="stat-lbl">擴編班底</div><div class="stat-val">${sel.length}/10</div></div>
+            <div class="stat-box"><div class="stat-lbl">剩餘空間</div><div class="stat-val" style="font-size:12px">$${(cap-used).toFixed(1)}M</div></div>
+          </div>
+          <div style="display:flex;gap:6px;margin-bottom:8px">
+            <button class="btn btn-sec btn-sm" onclick="autoFillInit()">⚡ 速挑6人班底</button>
+            <button class="btn btn-sm" style="flex:1" onclick="initNewGame()" ${used>cap?'disabled':''}>🚀 進入創隊休賽季（選秀＋自由市場）</button>
+          </div>
+          <div class="subtabs">
+            ${['ALL',...POSITIONS].map(pos => `<button class="subtab ${UI.initPosFilter===pos?'active':''}" onclick="UI.initPosFilter='${pos}';render()">${pos==='ALL'?'全部':pos}</button>`).join('')}
+          </div>
+          <div class="grid-2" style="margin-bottom:8px">
+            <select onchange="UI.initArchFilter=this.value;render()">
+              <option value="ALL">全部 12 種特色球風</option>
+              ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.initArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
+            </select>
+            <select onchange="UI.initSort=this.value;render()">
+              <option value="ovr" ${UI.initSort==='ovr'?'selected':''}>總評高→低</option>
+              <option value="pot" ${UI.initSort==='pot'?'selected':''}>潛力上限（找彩票股）</option>
+              <option value="phys" ${UI.initSort==='phys'?'selected':''}>身高／臂展天賦</option>
+              <option value="three" ${UI.initSort==='three'?'selected':''}>三分外線</option>
+              <option value="sal" ${UI.initSort==='sal'?'selected':''}>年薪低→高</option>
+            </select>
+          </div>
+          <div style="max-height:46vh;overflow-y:auto">
+            ${filtered.map(p => {
+              const picked = UI.initSelected.includes(p.id);
+              return `
+                <div class="p-row" style="border-color:${picked?'var(--accent)':'var(--border)'}">
+                  <div class="ovr-badge ${p.ovr>=79?'ovr-gold':p.ovr>=74?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
+                  <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
+                    <div style="font-weight:800;font-size:12px">${p.name} <span class="tag">${formatPos(p)}</span><span class="tag gold">${p.arch}</span>${p.truePot>=84&&p.age<=22?'<span class="tag green">💎潛力股</span>':''}</div>
+                    <div style="font-size:11px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} ${p.physTrait?`<span style="color:var(--gold)">(${p.physTrait})</span>`:''}</div>
+                    <div style="font-size:10px;color:var(--muted)">${p.age}歲 • 潛力:${p.truePot} • 三分:${p.stats.three} 單防:${p.stats.perDef} 護框:${p.stats.rimDef}</div>
+                  </div>
+                  <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
+                    <div style="font-weight:800;font-size:12px;color:var(--gold)">$${p.salary}M</div>
+                    <div style="display:flex;gap:4px">
+                      <button class="btn btn-sec btn-xs" onclick="showPlayerModal('${p.id}')">詳情</button>
+                      <button class="btn btn-xs ${picked?'':'btn-sec'}" onclick="toggleInitPick('${p.id}')">${picked?'已簽':'簽約'}</button>
+                    </div>
                   </div>
                 </div>
-              </div>
-            `;
-          }).join('')}
+              `;
+            }).join('')}
+          </div>
         </div>
-      </div>
+      `}
     </div>
   `;
 }
@@ -3211,25 +4185,79 @@ function renderCourtSvg(team) {
 // ===== Render Offseason Card =====
 function renderOffseasonCard(user) {
   const step = G.offseasonStep, d = G.draft;
-  const userPickSlots = d.order.map((o, idx) => ({ ...o, pickNo: idx + 1 })).filter(o => o.teamId === 'user');
+  const userPickSlots = (d.order || []).map((o, idx) => ({ ...o, pickNo: idx + 1 })).filter(o => o.teamId === 'user');
   const activeCnt = user.roster.filter(p => !p.stashed).length;
+  const lot = G.lottery;
+  const pendingOpts = G.pendingOptions || [];
+  const rfaList = G.rfaOffers || [];
 
   return `
     <div class="card" style="background:rgba(249,115,22,0.1);border-color:var(--accent)">
-      <div class="card-title"><span>🛠️ 休賽季流程（步驟 ${step}/4）</span><span class="pill ${activeCnt>MAX_REGULAR_ROSTER?'gold':'green'}">訓練營 ${activeCnt}/20人</span></div>
+      <div class="card-title"><span>🛠️ 休賽季流程（步驟 ${step}/5）</span><span class="pill ${activeCnt>MAX_REGULAR_ROSTER?'gold':'green'}">訓練營 ${activeCnt}/20人</span></div>
       <div class="subtabs">
-        <button class="subtab ${step===1?'active':''}">1.球探考察</button>
-        <button class="subtab ${step===2?'active':''}">2.選秀日</button>
-        <button class="subtab ${step===3?'active':''}">3.簽約新秀</button>
-        <button class="subtab ${step===4?'active':''}">4.自由市場</button>
+        <button class="subtab ${step===1?'active':''}">1.選項/樂透</button>
+        <button class="subtab ${step===2?'active':''}">2.球探</button>
+        <button class="subtab ${step===3?'active':''}">3.選秀日</button>
+        <button class="subtab ${step===4?'active':''}">4.簽約/RFA</button>
+        <button class="subtab ${step===5?'active':''}">5.自由市場</button>
       </div>
 
       ${step === 1 ? `
+        <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:4px">A. 合約選項日（球隊選項 TO 決策）</div>
+        ${pendingOpts.length === 0 ? `<div style="font-size:11px;color:var(--green);margin-bottom:10px">${G.season===0 ? '🌱 擴編創隊休賽季無既有合約選項，請直接參與下方「創隊樂透抽籤」（保證樂透第 4 種子，12.5% 狀元機率）！' : '✅ 無待決策的球隊選項（球員選項 PO 已於稍早自動回覆，可於新聞查看）。'}</div>` : pendingOpts.map(o => `
+          <div class="p-row">
+            <div class="ovr-badge" onclick="showPlayerModal('${o.id}')">${o.ovr}</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:12px;font-weight:800">${o.name} <span class="tag">${o.pos}</span> <span class="tag gold">球隊選項 TO</span></div>
+              <div style="font-size:10px;color:var(--muted)">${o.age}歲 • 執行年薪 $${o.salary}M（1年）</div>
+            </div>
+            <div style="display:flex;gap:4px">
+              <button class="btn btn-xs" onclick="decideTeamOption('${o.id}', true)">✅執行</button>
+              <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="decideTeamOption('${o.id}', false)">❌拒絕</button>
+            </div>
+          </div>
+        `).join('')}
+
+        <div style="font-size:12px;font-weight:800;color:var(--cyan);margin:8px 0 4px">B. 🎱 NBA 樂透抽籤開獎儀式（14 支樂透隊倒數揭曉至狀元！）</div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:8px">
+          本屆選秀評級：<strong style="color:var(--gold)">${d.grade}</strong>｜倒數揭曉第 14 → 第 1 順位，並自動判定已交易選秀權的順位保護！
+        </div>
+        ${lot && !lot.done ? `
+          <div class="grid-2" style="margin-bottom:8px">
+            <button class="btn btn-sm" onclick="revealLotteryStep(false)">🎱 揭曉第 ${14 - lot.revealedCount} 順位</button>
+            <button class="btn btn-sec btn-sm" onclick="revealLotteryStep(true)">⚡ 一鍵開獎全部 14 順位</button>
+          </div>
+        ` : `<div style="font-size:11px;color:var(--green);margin-bottom:8px">🎉 樂透抽籤已全數開獎完畢，選秀順位與保護條款已定案！</div>`}
+        ${lot ? `
+          <div style="max-height:30vh;overflow-y:auto;margin-bottom:10px">
+            ${lot.results.slice(14 - lot.revealedCount).map(r => {
+              const origTm = getTeamById(r.origTeamId);
+              const pkSlot = lot.done && d.order[r.pickNo - 1] ? d.order[r.pickNo - 1] : null;
+              const isUserPick = (pkSlot ? pkSlot.teamId === 'user' : r.origTeamId === 'user');
+              return `
+                <div class="p-row" style="padding:6px 9px;border-color:${r.pickNo===1?'var(--gold)':isUserPick?'var(--accent)':'var(--border)'};background:${r.pickNo===1?'rgba(251,191,36,0.14)':isUserPick?'var(--accent-soft)':'rgba(15,23,42,0.75)'}">
+                  <strong style="min-width:34px;color:${r.pickNo<=4?'var(--gold)':'var(--muted)'}">#${r.pickNo}</strong>
+                  <div style="flex:1;font-size:11px">
+                    <strong>${pkSlot ? pkSlot.teamName : (origTm ? origTm.name : r.origTeamId)}</strong>
+                    ${pkSlot && pkSlot.traded ? `<span class="tag">自${pkSlot.origAbbr}交易</span>` : ''}
+                    ${pkSlot && pkSlot.protNote ? `<span class="tag green">${pkSlot.protNote}</span>` : ''}
+                  </div>
+                  <div style="font-size:10px;text-align:right">
+                    ${r.jump > 0 ? `<span class="tag gold">▲跳升+${r.jump}</span>` : r.jump < 0 ? `<span style="color:var(--muted)">▼${r.jump}</span>` : `<span style="color:var(--muted)">持平</span>`}
+                    <span style="color:var(--muted)">(${r.odds}%)</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+        <button class="btn btn-block" onclick="finishOptionAndLotteryStep()">➡️ 完成選項與樂透，進入球探試訓</button>
+      ` : step === 2 ? `
         <div style="font-size:12px;margin-bottom:6px">
           本屆選秀評級：<strong style="color:var(--gold)">${d.grade}</strong>（60人 • 傾向：${d.posLean}）｜剩餘球探點：<strong>${G.scoutPoints}</strong>
         </div>
         <div style="font-size:11px;color:var(--cyan);margin-bottom:8px">
-          我方本屆順位：${userPickSlots.map(s => `第${s.round}輪#${s.pickNo}`).join('、') || '無'}
+          我方本屆順位：${userPickSlots.map(s => `第${s.round}輪#${s.pickNo}${s.traded?`(自${s.origAbbr})`:''}`).join('、') || '無（已全數交易）'}
         </div>
         <button class="btn btn-block" style="margin-bottom:10px" onclick="startDraftDay()">✅ 完成球探確認，進入選秀日 →</button>
         <div style="max-height:42vh;overflow-y:auto">
@@ -3244,7 +4272,7 @@ function renderOffseasonCard(user) {
             </div>
           `).join('')}
         </div>
-      ` : step === 2 ? (() => {
+      ` : step === 3 ? (() => {
         const curSlot = d.order[d.currentPick];
         const isUserTurn = curSlot && curSlot.teamId === 'user';
         const draftDone = !curSlot || d.prospects.length === 0;
@@ -3281,7 +4309,7 @@ function renderOffseasonCard(user) {
             `).join('')}
           </div>
         `;
-      })() : step === 3 ? `
+      })() : step === 4 ? `
         <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:4px">A. 本屆新秀簽約（享 NBA 新秀豁免，免薪資空間，訓練營上限 20 人）</div>
         ${G.draftedRights.length === 0 ? `<div style="font-size:11px;color:var(--green);margin-bottom:8px">✅ 所有新秀皆已處理完畢！</div>` : G.draftedRights.map(p => `
           <div class="p-row">
@@ -3298,8 +4326,25 @@ function renderOffseasonCard(user) {
           </div>
         `).join('')}
 
-        <div style="font-size:12px;font-weight:800;color:var(--cyan);margin:10px 0 6px">B. 合約到期續約談判</div>
-        ${user.roster.filter(p => p.years === 0 && !p.stashed).length === 0 ? `<div style="font-size:11px;color:var(--muted);margin-bottom:8px">本季無合約到期球員</div>` : user.roster.filter(p => p.years === 0 && !p.stashed).map(p => {
+        ${rfaList.length > 0 ? `
+          <div style="font-size:12px;font-weight:800;color:var(--red);margin:10px 0 6px">🛡️ B. RFA 受限自由球員報價單匹配（Offer Sheet）</div>
+          ${rfaList.map(o => `
+            <div class="p-row" style="border-color:var(--red);background:rgba(248,113,113,0.1)">
+              <div class="ovr-badge" onclick="showPlayerModal('${o.playerId}')">${o.ovr}</div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:12px;font-weight:800">${o.playerName} <span class="tag">${o.pos}</span> ${o.isPoison?'<span class="tag warn">毒藥合約!</span>':''}</div>
+                <div style="font-size:10px;color:#e2e8f0">${o.aiTeamName} 開價 <strong>${o.years}年 $${o.salary}M/年</strong></div>
+              </div>
+              <div style="display:flex;gap:4px">
+                <button class="btn btn-xs" onclick="decideRfaOffer('${o.id}', true)">🛡️匹配</button>
+                <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="decideRfaOffer('${o.id}', false)">放手</button>
+              </div>
+            </div>
+          `).join('')}
+        ` : ''}
+
+        <div style="font-size:12px;font-weight:800;color:var(--cyan);margin:10px 0 6px">C. 合約到期續約談判</div>
+        ${user.roster.filter(p => p.years === 0 && !p.stashed && !rfaList.some(o => o.playerId === p.id)).length === 0 ? `<div style="font-size:11px;color:var(--muted);margin-bottom:8px">本季無其他待續約球員</div>` : user.roster.filter(p => p.years === 0 && !p.stashed && !rfaList.some(o => o.playerId === p.id)).map(p => {
           const ask = calcSalary(p.ovr, p.age, p.truePot, p.awards);
           return `
             <div class="p-row">
@@ -3313,9 +4358,9 @@ function renderOffseasonCard(user) {
           `;
         }).join('')}
 
-        <div style="font-size:12px;font-weight:800;color:var(--green);margin:10px 0 4px">C. 休賽季訓練營（剩餘 ${G.campSlotsLeft||0}/3 名額 • $3M/次 • 每人限1次 • 小幅精準打磨）</div>
+        <div style="font-size:12px;font-weight:800;color:var(--green);margin:10px 0 4px">D. 休賽季訓練營（剩餘 ${G.campSlotsLeft||0}/3 名額 • $3M/次 • 每人限1次 • 小幅精準打磨）</div>
         <div style="font-size:10px;color:var(--muted);margin-bottom:6px">另提供 2K 風格「潛力開發營」（$5M，限 24 歲以下 1 名，${G.potentialCampUsed?'已使用':'尚未使用'}）｜目前現金 $${user.cash}M</div>
-        <div style="max-height:26vh;overflow-y:auto;margin-bottom:10px">
+        <div style="max-height:24vh;overflow-y:auto;margin-bottom:10px">
           ${user.roster.filter(p => !p.stashed).slice(0, 10).map(p => `
             <div class="p-row">
               <div style="flex:1;min-width:0"><strong style="font-size:12px">${p.name}</strong> <span style="font-size:10px;color:var(--muted)">${p.age}歲 OVR ${p.ovr}/潛${p.truePot}</span></div>
@@ -3334,6 +4379,7 @@ function renderOffseasonCard(user) {
           <span style="font-size:12px">自由市場 <strong>Day ${G.faDay}/5</strong> ${G.faDay>=4?'<span class="tag green">清倉72折!</span>':''}</span>
           ${G.faDay < 5 ? `<button class="btn btn-sec btn-xs" onclick="G.faDay++;saveGame();render()">推進至 Day ${G.faDay+1}</button>` : ''}
         </div>
+        ${activeCnt < 8 ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;padding:7px 9px;border-radius:8px;background:rgba(248,113,113,0.14);border:1px solid var(--red);margin-bottom:8px;font-size:11px"><span>⚠️ 目前僅 <strong>${activeCnt}</strong> 人，開季前至少需補滿 <strong>8 人</strong>！</span><button class="btn btn-xs" onclick="autoSignMinToFill(10)">⚡ 底薪補滿10人</button></div>` : ''}
         ${activeCnt > MAX_REGULAR_ROSTER ? `<div style="font-size:11px;color:var(--gold);margin-bottom:6px">⚠️ 目前訓練營 ${activeCnt} 人，開季前需裁員至 15 人（點擊下方開季按鈕可進入裁員介面）。</div>` : ''}
         <div style="max-height:38vh;overflow-y:auto;margin-bottom:10px">
           ${G.faPool.slice(0, 24).map(p => {
@@ -3474,6 +4520,148 @@ function renderLeagueStatsView() {
       return { t, gp: ts.gp, ppg, oppg, net: ppg - oppg, rpg: ts.gp ? ts.reb / gp : 0, apg: ts.gp ? ts.ast / gp : 0, tpPct: ts.tpa > 0 ? (ts.tpm / ts.tpa) * 100 : 0 };
     }).sort((a, b) => b.net - a.net);
 
+  const renderSingleTeamStats = () => {
+    const tm = getTeamById(UI.statsTeamId) || getUserTeam();
+    UI.statsTeamId = tm.id;
+    const cap = getCapInfo(tm), ev = evaluateLineup(tm), ts = tm.teamStats || emptyTeamStats(), gp = ts.gp || 0;
+    const ppg = gp ? (ts.ptsFor / gp).toFixed(1) : '-';
+    const oppg = gp ? (ts.ptsAg / gp).toFixed(1) : '-';
+    const netVal = gp ? ((ts.ptsFor - ts.ptsAg) / gp) : 0;
+    const netStr = gp ? `${netVal > 0 ? '+' : ''}${netVal.toFixed(1)}` : '-';
+    const rpg = gp ? (ts.reb / gp).toFixed(1) : '-';
+    const apg = gp ? (ts.ast / gp).toFixed(1) : '-';
+    const tpPct = ts.tpa > 0 ? ((ts.tpm / ts.tpa) * 100).toFixed(1) + '%' : '-';
+    const picks = getTeamPicks(tm.id);
+
+    const rosterRows = tm.roster.map(p => ({
+      p,
+      adv: calcPlayerAdvanced(p),
+      val: calcTradeValue(p),
+      rotPct: getPlayerRotSum(tm, p.id)
+    }));
+
+    const teamSortMap = {
+      ovr: (a,b) => b.p.ovr - a.p.ovr,
+      pts: (a,b) => b.adv.ppg - a.adv.ppg,
+      reb: (a,b) => b.adv.rpg - a.adv.rpg,
+      ast: (a,b) => b.adv.apg - a.adv.apg,
+      epm: (a,b) => b.adv.epm - a.adv.epm,
+      per: (a,b) => b.adv.per - a.adv.per,
+      lebron: (a,b) => b.adv.lebron - a.adv.lebron,
+      mpg: (a,b) => b.adv.mpg - a.adv.mpg,
+      sal: (a,b) => b.p.salary - a.p.salary,
+      val: (a,b) => b.val - a.val
+    };
+    rosterRows.sort(teamSortMap[UI.statsTeamSort] || teamSortMap.ovr);
+
+    const sortedAllTeams = [...G.teams].sort((a, b) => {
+      if (a.id === 'user') return -1;
+      if (b.id === 'user') return 1;
+      return a.tier - b.tier || (b.wins - b.losses) - (a.wins - a.losses);
+    });
+
+    return `
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <select style="flex:1" onchange="UI.statsTeamId=this.value;render()">
+          ${sortedAllTeams.map(t => `<option value="${t.id}" ${t.id===tm.id?'selected':''}>${t.id==='user'?'⭐ ':''}[T${t.tier}${t.conf?' '+t.conf:''}] ${t.name} (${t.wins}-${t.losses})</option>`).join('')}
+        </select>
+        ${tm.id !== 'user' ? `<button class="btn btn-sec btn-sm" onclick="UI.statsTeamId='user';render()">🏠 我隊</button>` : ''}
+      </div>
+
+      <div style="padding:10px;border-radius:11px;background:rgba(15,23,42,0.82);border:1px solid ${tm.id==='user'?'var(--accent)':'var(--border)'};margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px">
+          <div class="team-badge" style="cursor:default">
+            <div class="team-dot" style="background:${tm.color}">${tm.abbr}</div>
+            <div>
+              <div style="font-size:14px;font-weight:900">${tm.name} ${tm.id==='user'?'<span class="tag gold">我方</span>':''}</div>
+              <div style="font-size:10px;color:var(--muted)">Tier ${tm.tier} ${tm.conf||''} • ${tm.market} • ${TACTICS[tm.tactic]?.name||tm.tactic} • ${FRANCHISE_DIRS[tm.direction||'balanced']?.name||''}</div>
+            </div>
+          </div>
+          ${tm.id !== 'user' ? `<button class="btn btn-xs" onclick="jumpToTradeTarget('${tm.id}')">🔄 去交易</button>` : ''}
+        </div>
+        <div class="grid-4" style="margin-bottom:6px">
+          <div class="stat-box"><div class="stat-lbl">戰績</div><div class="stat-val" style="font-size:13px">${tm.wins}-${tm.losses}</div></div>
+          <div class="stat-box"><div class="stat-lbl">得 / 失分</div><div class="stat-val" style="font-size:12px">${ppg}/${oppg}</div></div>
+          <div class="stat-box"><div class="stat-lbl">淨勝分</div><div class="stat-val" style="font-size:13px;color:${netVal>=0?'var(--green)':'var(--red)'}">${netStr}</div></div>
+          <div class="stat-box"><div class="stat-lbl">薪資 / 上限</div><div class="stat-val" style="font-size:11px;color:${cap.payroll>cap.tax?'var(--red)':'var(--gold)'}">$${cap.payroll}/${cap.soft}M</div></div>
+        </div>
+        <div style="font-size:10px;color:#cbd5e1;margin-bottom:6px">
+          場均籃板 <strong>${rpg}</strong> • 助攻 <strong>${apg}</strong> • 團隊三分 <strong>${tpPct}</strong> ｜ 輪換戰力 <strong style="color:var(--gold)">${Math.round(ev.power)}</strong> • 均高 ${ev.avgHeight}cm / 展 ${ev.avgWingspan}cm
+        </div>
+        ${picks.length ? `
+          <div style="font-size:10px;color:var(--muted)">
+            <strong style="color:var(--cyan)">持有選秀權 (${picks.length})：</strong>${picks.slice(0, 6).map(formatPickLabel).join('、')}${picks.length>6?'…':''}
+          </div>
+        ` : ''}
+      </div>
+
+      <div class="grid-2" style="margin-bottom:8px;align-items:center">
+        <div style="display:flex;gap:4px">
+          <button class="btn btn-xs ${UI.statsTeamMode==='trad'?'':'btn-sec'}" style="flex:1" onclick="UI.statsTeamMode='trad';render()">📊 傳統數據</button>
+          <button class="btn btn-xs ${UI.statsTeamMode==='adv'?'':'btn-sec'}" style="flex:1" onclick="UI.statsTeamMode='adv';render()">🧠 進階與估值</button>
+        </div>
+        <select style="padding:5px 8px;font-size:11px" onchange="UI.statsTeamSort=this.value;render()">
+          <option value="ovr" ${UI.statsTeamSort==='ovr'?'selected':''}>排序：總評 (OVR)</option>
+          <option value="pts" ${UI.statsTeamSort==='pts'?'selected':''}>排序：場均得分</option>
+          <option value="epm" ${UI.statsTeamSort==='epm'?'selected':''}>排序：EPM 影響力</option>
+          <option value="per" ${UI.statsTeamSort==='per'?'selected':''}>排序：PER 效率值</option>
+          <option value="lebron" ${UI.statsTeamSort==='lebron'?'selected':''}>排序：LEBRON</option>
+          <option value="mpg" ${UI.statsTeamSort==='mpg'?'selected':''}>排序：場均時間</option>
+          <option value="reb" ${UI.statsTeamSort==='reb'?'selected':''}>排序：場均籃板</option>
+          <option value="ast" ${UI.statsTeamSort==='ast'?'selected':''}>排序：場均助攻</option>
+          <option value="val" ${UI.statsTeamSort==='val'?'selected':''}>排序：交易估值</option>
+          <option value="sal" ${UI.statsTeamSort==='sal'?'selected':''}>排序：年薪高→低</option>
+        </select>
+      </div>
+
+      <div class="tbl-wrap">
+        ${UI.statsTeamMode === 'trad' ? `
+          <table>
+            <tr><th>球員 (位/OVR)</th><th>場</th><th>時</th><th>分</th><th>板</th><th>助</th><th>抄</th><th>阻</th><th>FG%</th><th>3P%</th>${tm.id!=='user'?'<th>交易</th>':''}</tr>
+            ${rosterRows.map(({ p, adv }) => `
+              <tr style="opacity:${p.stashed||p.gleague?'0.65':'1'}">
+                <td>
+                  <span class="clickable" style="font-weight:700" onclick="showPlayerModal('${p.id}')">${p.name}</span>
+                  <span style="font-size:9px;color:var(--muted)">(${p.pos}/${p.ovr})</span>
+                  ${p.unicornTag?'<span style="font-size:9px">🦄</span>':''}
+                </td>
+                <td>${adv.gp}</td>
+                <td>${adv.gp?adv.mpg.toFixed(1):'-'}</td>
+                <td><strong style="color:var(--gold)">${adv.gp?adv.ppg.toFixed(1):'-'}</strong></td>
+                <td>${adv.gp?adv.rpg.toFixed(1):'-'}</td>
+                <td>${adv.gp?adv.apg.toFixed(1):'-'}</td>
+                <td>${adv.gp?adv.spg.toFixed(1):'-'}</td>
+                <td>${adv.gp?adv.bpg.toFixed(1):'-'}</td>
+                <td>${adv.gp?adv.fgPct.toFixed(1)+'%':'-'}</td>
+                <td>${adv.gp?adv.tpPct.toFixed(1)+'%':'-'}</td>
+                ${tm.id!=='user'?`<td><button class="btn btn-sec btn-xs" style="padding:1px 5px" ${p.ntc?'disabled':''} onclick="jumpToTradeTarget('${tm.id}','${p.id}')">${p.ntc?'NTC':'換'}</button></td>`:''}
+              </tr>
+            `).join('')}
+          </table>
+        ` : `
+          <table>
+            <tr><th>球員 (齡/潛)</th><th>TS%</th><th>PER</th><th>EPM</th><th>LEBRON</th><th>薪資(年)</th><th>估值</th>${tm.id!=='user'?'<th>交易</th>':''}</tr>
+            ${rosterRows.map(({ p, adv, val }) => `
+              <tr style="opacity:${p.stashed||p.gleague?'0.65':'1'}">
+                <td>
+                  <span class="clickable" style="font-weight:700" onclick="showPlayerModal('${p.id}')">${p.name}</span>
+                  <span style="font-size:9px;color:var(--muted)">(${p.age}歲/潛${p.truePot})</span>
+                </td>
+                <td>${adv.gp?adv.tsPct.toFixed(1)+'%':'-'}</td>
+                <td>${adv.gp?adv.per.toFixed(1):'-'}</td>
+                <td style="color:${adv.epm>=0?'var(--green)':'var(--red)'}"><strong>${adv.gp?(adv.epm>=0?'+':'')+adv.epm.toFixed(1):'-'}</strong></td>
+                <td style="color:${adv.lebron>=0?'var(--cyan)':'var(--red)'}">${adv.gp?(adv.lebron>=0?'+':'')+adv.lebron.toFixed(1):'-'}</td>
+                <td style="color:var(--gold)">$${p.salary}M(${p.years})</td>
+                <td><strong>${val}</strong></td>
+                ${tm.id!=='user'?`<td><button class="btn btn-sec btn-xs" style="padding:1px 5px" ${p.ntc?'disabled':''} onclick="jumpToTradeTarget('${tm.id}','${p.id}')">${p.ntc?'NTC':'換'}</button></td>`:''}
+              </tr>
+            `).join('')}
+          </table>
+        `}
+      </div>
+    `;
+  };
+
   const renderLeadersGrid = () => {
     if (allPlayers.length === 0) return `<div style="font-size:12px;color:var(--muted);padding:16px 0;text-align:center">請先進行比賽後查看各項數據排行！</div>`;
     const catsToShow = UI.leaderCat === 'ALL' ? LEADER_CATS : LEADER_CATS.filter(c => c.key === UI.leaderCat);
@@ -3502,7 +4690,7 @@ function renderLeagueStatsView() {
                   <div style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
                     <span style="color:${i===0?'var(--gold)':'var(--muted)'};font-weight:800">${i+1}.</span>
                     <span class="clickable" style="font-weight:${i===0?800:600}" onclick="showPlayerModal('${p.id}')">${p.name}</span>
-                    <span class="clickable" style="font-size:9px;color:var(--cyan)" onclick="showTeamModal('${team.id}')">${team.abbr}</span>
+                    <span class="clickable" style="font-size:9px;color:var(--cyan)" onclick="jumpToTeamStats('${team.id}')">${team.abbr}</span>
                   </div>
                   <strong style="color:${i===0?'var(--gold)':'var(--text)'};margin-left:4px">${cat.fmt(cat.val(adv))}</strong>
                 </div>
@@ -3516,60 +4704,63 @@ function renderLeagueStatsView() {
 
   return `
     <div class="card">
-      <div class="card-title">
-        <span>🏆 各項數據排行與總表</span>
-        <div style="display:flex;gap:4px">
+      <div class="card-title" style="flex-wrap:wrap">
+        <span>🏆 聯盟與單隊數據中心</span>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">
+          <button class="btn btn-xs ${UI.statsView==='team'?'':'btn-sec'}" onclick="UI.statsView='team';render()">🔎 單隊檢視</button>
           <button class="btn btn-xs ${UI.statsView==='leaders'?'':'btn-sec'}" onclick="UI.statsView='leaders';render()">各項排行</button>
           <button class="btn btn-xs ${UI.statsView==='players'?'':'btn-sec'}" onclick="UI.statsView='players';render()">球員表</button>
           <button class="btn btn-xs ${UI.statsView==='teams'?'':'btn-sec'}" onclick="UI.statsView='teams';render()">球隊表</button>
         </div>
       </div>
-      <div class="grid-2" style="margin-bottom:8px">
-        <select onchange="UI.statsTier=this.value;render()">
-          <option value="1" ${UI.statsTier==='1'?'selected':''}>主聯盟 Tier 1 (30隊)</option>
-          <option value="2" ${UI.statsTier==='2'?'selected':''}>次級聯盟 Tier 2 (10隊)</option>
-          <option value="ALL" ${UI.statsTier==='ALL'?'selected':''}>全聯盟 (40隊)</option>
-        </select>
-        ${UI.statsView === 'players' ? `
-          <select onchange="UI.statsSort=this.value;render()">
-            <option value="epm" ${UI.statsSort==='epm'?'selected':''}>EPM 綜合影響力</option>
-            <option value="lebron" ${UI.statsSort==='lebron'?'selected':''}>LEBRON 角色正負值</option>
-            <option value="per" ${UI.statsSort==='per'?'selected':''}>PER 效率值</option>
-            <option value="ts" ${UI.statsSort==='ts'?'selected':''}>TS% 真實命中率</option>
-            <option value="pts" ${UI.statsSort==='pts'?'selected':''}>場均得分</option>
-            <option value="reb" ${UI.statsSort==='reb'?'selected':''}>場均籃板</option>
-            <option value="ast" ${UI.statsSort==='ast'?'selected':''}>場均助攻</option>
-            <option value="stl" ${UI.statsSort==='stl'?'selected':''}>場均抄截</option>
-            <option value="blk" ${UI.statsSort==='blk'?'selected':''}>場均阻攻</option>
+      ${UI.statsView === 'team' ? renderSingleTeamStats() : `
+        <div class="grid-2" style="margin-bottom:8px">
+          <select onchange="UI.statsTier=this.value;render()">
+            <option value="1" ${UI.statsTier==='1'?'selected':''}>主聯盟 Tier 1 (30隊)</option>
+            <option value="2" ${UI.statsTier==='2'?'selected':''}>次級聯盟 Tier 2 (10隊)</option>
+            <option value="ALL" ${UI.statsTier==='ALL'?'selected':''}>全聯盟 (40隊)</option>
           </select>
-        ` : `<div style="font-size:10px;color:var(--muted);display:flex;align-items:center">點球員或隊名看詳情</div>`}
-      </div>
-      ${UI.statsView === 'leaders' ? renderLeadersGrid() : UI.statsView === 'players' ? (allPlayers.length === 0 ? `<div style="font-size:12px;color:var(--muted);padding:12px 0;text-align:center">請先進行例行賽！</div>` : `
-        <div class="tbl-wrap"><table>
-          <tr><th>球員 (隊)</th><th>分</th><th>板</th><th>助</th><th>抄</th><th>阻</th><th>TS%</th><th>PER</th><th>EPM</th><th>LEBRON</th></tr>
-          ${allPlayers.slice(0, 30).map(({ p, team, adv }, i) => `
-            <tr style="background:${team.id==='user'?'var(--accent-soft)':'transparent'}">
-              <td><span style="color:var(--muted)">${i+1}.</span> <span class="clickable" style="font-weight:700" onclick="showPlayerModal('${p.id}')">${p.name}</span> <span class="clickable" style="color:var(--cyan);font-size:10px" onclick="showTeamModal('${team.id}')">(${team.abbr})</span></td>
-              <td><strong>${adv.ppg.toFixed(1)}</strong></td><td>${adv.rpg.toFixed(1)}</td><td>${adv.apg.toFixed(1)}</td><td>${adv.spg.toFixed(1)}</td><td>${adv.bpg.toFixed(1)}</td>
-              <td>${adv.tsPct.toFixed(1)}%</td><td>${adv.per.toFixed(1)}</td>
-              <td style="color:${adv.epm>=0?'var(--green)':'var(--red)'}"><strong>${adv.epm>=0?'+':''}${adv.epm.toFixed(1)}</strong></td>
-              <td style="color:${adv.lebron>=0?'var(--cyan)':'var(--red)'}">${adv.lebron>=0?'+':''}${adv.lebron.toFixed(1)}</td>
-            </tr>
-          `).join('')}
-        </table></div>
-      `) : `
-        <div class="tbl-wrap"><table>
-          <tr><th>球隊</th><th>戰績</th><th>得分</th><th>失分</th><th>淨勝</th><th>籃板</th><th>助攻</th><th>3P%</th></tr>
-          ${teamRows.map(r => `
-            <tr style="background:${r.t.id==='user'?'var(--accent-soft)':'transparent'}">
-              <td class="clickable" style="font-weight:700" onclick="showTeamModal('${r.t.id}')">[T${r.t.tier}] ${r.t.name}</td>
-              <td>${r.t.wins}-${r.t.losses}</td>
-              <td>${r.gp?r.ppg.toFixed(1):'-'}</td><td>${r.gp?r.oppg.toFixed(1):'-'}</td>
-              <td style="color:${r.net>=0?'var(--green)':'var(--red)'}"><strong>${r.gp?(r.net>=0?'+':'')+r.net.toFixed(1):'-'}</strong></td>
-              <td>${r.gp?r.rpg.toFixed(1):'-'}</td><td>${r.gp?r.apg.toFixed(1):'-'}</td><td>${r.gp?r.tpPct.toFixed(1)+'%':'-'}</td>
-            </tr>
-          `).join('')}
-        </table></div>
+          ${UI.statsView === 'players' ? `
+            <select onchange="UI.statsSort=this.value;render()">
+              <option value="epm" ${UI.statsSort==='epm'?'selected':''}>EPM 綜合影響力</option>
+              <option value="lebron" ${UI.statsSort==='lebron'?'selected':''}>LEBRON 角色正負值</option>
+              <option value="per" ${UI.statsSort==='per'?'selected':''}>PER 效率值</option>
+              <option value="ts" ${UI.statsSort==='ts'?'selected':''}>TS% 真實命中率</option>
+              <option value="pts" ${UI.statsSort==='pts'?'selected':''}>場均得分</option>
+              <option value="reb" ${UI.statsSort==='reb'?'selected':''}>場均籃板</option>
+              <option value="ast" ${UI.statsSort==='ast'?'selected':''}>場均助攻</option>
+              <option value="stl" ${UI.statsSort==='stl'?'selected':''}>場均抄截</option>
+              <option value="blk" ${UI.statsSort==='blk'?'selected':''}>場均阻攻</option>
+            </select>
+          ` : `<div style="font-size:10px;color:var(--muted);display:flex;align-items:center">點隊名可直接切換至單隊檢視</div>`}
+        </div>
+        ${UI.statsView === 'leaders' ? renderLeadersGrid() : UI.statsView === 'players' ? (allPlayers.length === 0 ? `<div style="font-size:12px;color:var(--muted);padding:12px 0;text-align:center">請先進行例行賽！</div>` : `
+          <div class="tbl-wrap"><table>
+            <tr><th>球員 (隊)</th><th>分</th><th>板</th><th>助</th><th>抄</th><th>阻</th><th>TS%</th><th>PER</th><th>EPM</th><th>LEBRON</th></tr>
+            ${allPlayers.slice(0, 30).map(({ p, team, adv }, i) => `
+              <tr style="background:${team.id==='user'?'var(--accent-soft)':'transparent'}">
+                <td><span style="color:var(--muted)">${i+1}.</span> <span class="clickable" style="font-weight:700" onclick="showPlayerModal('${p.id}')">${p.name}</span> <span class="clickable" style="color:var(--cyan);font-size:10px" onclick="jumpToTeamStats('${team.id}')">(${team.abbr})</span></td>
+                <td><strong>${adv.ppg.toFixed(1)}</strong></td><td>${adv.rpg.toFixed(1)}</td><td>${adv.apg.toFixed(1)}</td><td>${adv.spg.toFixed(1)}</td><td>${adv.bpg.toFixed(1)}</td>
+                <td>${adv.tsPct.toFixed(1)}%</td><td>${adv.per.toFixed(1)}</td>
+                <td style="color:${adv.epm>=0?'var(--green)':'var(--red)'}"><strong>${adv.epm>=0?'+':''}${adv.epm.toFixed(1)}</strong></td>
+                <td style="color:${adv.lebron>=0?'var(--cyan)':'var(--red)'}">${adv.lebron>=0?'+':''}${adv.lebron.toFixed(1)}</td>
+              </tr>
+            `).join('')}
+          </table></div>
+        `) : `
+          <div class="tbl-wrap"><table>
+            <tr><th>球隊</th><th>戰績</th><th>得分</th><th>失分</th><th>淨勝</th><th>籃板</th><th>助攻</th><th>3P%</th></tr>
+            ${teamRows.map(r => `
+              <tr style="background:${r.t.id==='user'?'var(--accent-soft)':'transparent'}">
+                <td class="clickable" style="font-weight:700" onclick="jumpToTeamStats('${r.t.id}')">[T${r.t.tier}] ${r.t.name}</td>
+                <td>${r.t.wins}-${r.t.losses}</td>
+                <td>${r.gp?r.ppg.toFixed(1):'-'}</td><td>${r.gp?r.oppg.toFixed(1):'-'}</td>
+                <td style="color:${r.net>=0?'var(--green)':'var(--red)'}"><strong>${r.gp?(r.net>=0?'+':'')+r.net.toFixed(1):'-'}</strong></td>
+                <td>${r.gp?r.rpg.toFixed(1):'-'}</td><td>${r.gp?r.apg.toFixed(1):'-'}</td><td>${r.gp?r.tpPct.toFixed(1)+'%':'-'}</td>
+              </tr>
+            `).join('')}
+          </table></div>
+        `}
       `}
     </div>
   `;
@@ -3589,7 +4780,7 @@ function renderNewsView() {
         <div class="news-item">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
             <span class="tag gold">${n.cat}</span>
-            <span style="font-size:10px;color:var(--muted)">S${n.season} • G${n.game}</span>
+            <span style="font-size:10px;color:var(--muted)">${n.season===0?'創隊休賽季':'S'+n.season+' • G'+n.game}</span>
           </div>
           <div style="font-size:13px;font-weight:800;margin-bottom:3px">${n.title}</div>
           ${n.body ? `<div style="font-size:11px;color:#cbd5e1;margin-bottom:4px">${n.body}</div>` : ''}
@@ -3679,7 +4870,7 @@ function render() {
       ${UI.homeSub === 'ladder' ? renderLadderView() : UI.homeSub === 'stats' ? renderLeagueStatsView() : UI.homeSub === 'news' ? renderNewsView() : `
         <div class="card">
           <div class="card-title">
-            <span>賽季指揮中心 • S${G.season}</span>
+            <span>賽季指揮中心 • ${G.season===0?'創隊休賽季':'S'+G.season}</span>
             <span class="pill">${user.tier===1?`主聯盟 ${user.conf}`:'次級聯盟 T2'}</span>
           </div>
           <div class="grid-4" style="margin-bottom:8px">
@@ -3708,7 +4899,7 @@ function render() {
                 <button class="btn btn-sec" onclick="runFederationCup(false)">🛡️ 輪休練兵</button>
               </div>
             </div>
-          ` : G.phase === 'postseason' ? renderPlayoffInteractiveCard() : renderOffseasonCard(user)}
+          ` : G.phase === 'playin' ? renderPlayInCard() : G.phase === 'postseason' ? renderPlayoffInteractiveCard() : renderOffseasonCard(user)}
 
           ${G.lastBox ? `
             <div style="margin-top:10px;padding:8px;border-radius:8px;background:rgba(15,23,42,0.72);display:flex;justify-content:space-between;align-items:center;gap:6px">
@@ -4017,7 +5208,7 @@ function render() {
             <span>🔄 AI 時間軸交易機</span>
             <button class="btn btn-sec btn-xs" onclick="showTeamModal('${target.id}')">🏟️ 查看對手球隊資料</button>
           </div>
-          <select style="margin-bottom:10px" onchange="UI.tradeTargetTeamId=this.value;UI.tradeAiIds=[];render()">
+          <select style="margin-bottom:10px" onchange="UI.tradeTargetTeamId=this.value;UI.tradeAiIds=[];UI.tradeAiPickIds=[];render()">
             ${others.map(t => `<option value="${t.id}" ${t.id===target.id?'selected':''}>[T${t.tier} ${t.conf||''}] ${t.name} (${t.wins}-${t.losses})</option>`).join('')}
           </select>
           <div class="grid-2">
@@ -4048,7 +5239,43 @@ function render() {
               }).join('')}
             </div>
           </div>
-          <button class="btn btn-block" style="margin-top:8px" onclick="executeTrade()">🤝 提交交易提案</button>
+          <div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <span style="font-size:11px;font-weight:800;color:var(--gold)">🎟️ 打包未來選秀權（受史泰平條款規範）</span>
+              <select style="width:auto;padding:3px 6px;font-size:10px" onchange="UI.tradePickProt=Number(this.value);render()">
+                <option value="0" ${UI.tradePickProt===0?'selected':''}>送出自家首輪：無保護</option>
+                <option value="5" ${UI.tradePickProt===5?'selected':''}>送出自家首輪：前5順位保護</option>
+                <option value="14" ${UI.tradePickProt===14?'selected':''}>送出自家首輪：樂透(前14)保護</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <div>
+                <div style="font-size:10px;color:var(--accent);margin-bottom:4px">我方持有選秀權</div>
+                ${getTeamPicks('user').slice(0, 8).map(pk => {
+                  const sel = UI.tradeMyPickIds.includes(pk.id);
+                  const val = calcPickValue(pk.round===1&&pk.origTeamId==='user'?{...pk,protection:UI.tradePickProt}:pk, target);
+                  return `
+                    <div onclick="UI.tradeMyPickIds.includes('${pk.id}')?UI.tradeMyPickIds=UI.tradeMyPickIds.filter(x=>x!=='${pk.id}'):UI.tradeMyPickIds.push('${pk.id}');render()" style="padding:5px 6px;border-radius:7px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'var(--accent-soft)':'rgba(15,23,42,0.65)'};margin-bottom:4px;font-size:10px;cursor:pointer;display:flex;justify-content:space-between">
+                      <span>${formatPickLabel(pk)}</span><strong style="color:var(--cyan)">估:${val}</strong>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div>
+                <div style="font-size:10px;color:var(--cyan);margin-bottom:4px">${target.abbr} 持有選秀權</div>
+                ${getTeamPicks(target.id).slice(0, 8).map(pk => {
+                  const sel = UI.tradeAiPickIds.includes(pk.id);
+                  const val = calcPickValue(pk, target);
+                  return `
+                    <div onclick="UI.tradeAiPickIds.includes('${pk.id}')?UI.tradeAiPickIds=UI.tradeAiPickIds.filter(x=>x!=='${pk.id}'):UI.tradeAiPickIds.push('${pk.id}');render()" style="padding:5px 6px;border-radius:7px;border:1px solid ${sel?'var(--cyan)':'var(--border)'};background:${sel?'rgba(56,189,248,0.16)':'rgba(15,23,42,0.65)'};margin-bottom:4px;font-size:10px;cursor:pointer;display:flex;justify-content:space-between">
+                      <span>${formatPickLabel(pk)}</span><strong style="color:var(--gold)">估:${val}</strong>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          </div>
+          <button class="btn btn-block" style="margin-top:8px" onclick="executeTrade()">🤝 提交交易提案（球員＋選秀權）</button>
         </div>
       `}
     `;
@@ -4060,6 +5287,12 @@ function render() {
           <div class="stat-box"><div class="stat-lbl">團隊薪資</div><div class="stat-val" style="color:${cap.payroll>cap.tax?'var(--red)':'var(--green)'}">$${cap.payroll}M</div></div>
           <div class="stat-box"><div class="stat-lbl">軟上限 / 稅線</div><div class="stat-val" style="font-size:12px">$${cap.soft}M / $${cap.tax}M</div></div>
           <div class="stat-box"><div class="stat-lbl">二層土豪線</div><div class="stat-val" style="font-size:12px">$${cap.apron2}M</div></div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">🎟️ 球隊未來選秀權資產清冊（共 ${getTeamPicks('user').length} 枚）</div>
+        <div style="display:flex;flex-wrap:wrap;gap:5px">
+          ${getTeamPicks('user').map(pk => `<span class="tag ${pk.round===1?'gold':''}">${formatPickLabel(pk)}</span>`).join('')}
         </div>
       </div>
       <div class="card">
@@ -4143,19 +5376,19 @@ function render() {
         <div class="grid-3">
           <button class="btn btn-sec btn-xs" onclick="exportSave()">📋 複製存檔</button>
           <button class="btn btn-sec btn-xs" onclick="importSave()">📥 匯入存檔</button>
-          <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="if(confirm('清除存檔重新創隊？')){localStorage.removeItem(SAVE_KEY);G=null;UI.initSelected=[];UI.initPool=buildCreationPool();render();}">🔄 重開</button>
+          <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="if(confirm('清除存檔重新創隊？')){localStorage.removeItem(SAVE_KEY);stopFantasyAuto();G=null;UI.fantasyDraft=null;UI.initSelected=[];UI.initPool=buildCreationPool();render();}">🔄 重開</button>
         </div>
       </div>
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 13.3！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.3！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
         <div class="team-badge" onclick="showTeamModal('user')"><div class="team-dot">${user.abbr}</div>${user.name}</div>
         <div>
-          <span class="pill gold">S${G.season}</span>
+          <span class="pill gold">${G.season===0?'創隊休賽季':'S'+G.season}</span>
           <span class="pill ${cap.payroll>cap.tax?'red':'green'}">$${cap.payroll}/${cap.soft}M</span>
         </div>
       </div>
@@ -4180,7 +5413,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 13.3 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 14.3 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }

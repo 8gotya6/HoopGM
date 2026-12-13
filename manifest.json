@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 13.3 籃球經理人",
+  "name": "HoopGM 14.3 籃球經理人",
   "short_name": "HoopGM",
-  "description": "九大NBA歷史傳奇專屬特性、真實體測權衡、多位置全能與30隊82場完整聯賽",
+  "description": "單隊完整數據檢視與交易情蒐、真實擴編休賽季創隊、30隊S型夢幻選秀與NBA總管完全體",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
