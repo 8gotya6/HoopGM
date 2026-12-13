@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 10.0 籃球經理人</title>
+  <title>HoopGM 10.2 籃球經理人</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -417,9 +417,10 @@ function genPlayer(opts = {}) {
 
 // ===== Modern Advanced Analytics Calculator (PER, EPM, LEBRON, TS%, USG%) =====
 function calcPlayerAdvanced(p) {
-  const s = p.seasonStats || emptySeasonStats();
+  sanitizePlayer(p);
+  const s = p.seasonStats;
   const gp = s.gp || 0;
-  if (gp === 0 || (s.min || 0) <= 0) {
+  if (gp === 0 || !Number.isFinite(s.min) || s.min <= 0) {
     return {
       gp: 0, mpg: 0, ppg: 0, rpg: 0, apg: 0, spg: 0, bpg: 0, tpg: 0,
       fgPct: 0, tpPct: 0, ftPct: 0, tsPct: 0, usg: p.usage || 18,
@@ -599,17 +600,60 @@ function getPrimaryStartersByPos(team) {
   });
 }
 
-function ensureTeamIntegrity(team) {
-  if (!team.teamStats) team.teamStats = emptyTeamStats();
-  team.roster.forEach(p => {
-    if (!p.height || !p.weight || !p.wingspan) {
-      const phys = genPhysicals(p.pos, null, null, (p.stats && p.stats.size) || 72);
-      p.height = phys.height; p.weight = phys.weight; p.wingspan = phys.wingspan; p.physTrait = phys.physTrait;
-      if (p.stats) p.stats.size = phys.sizeStat;
+function sanitizePlayer(p) {
+  if (!p) return;
+  if (!p.height || !p.weight || !p.wingspan) {
+    const phys = genPhysicals(p.pos, null, null, (p.stats && p.stats.size) || 72);
+    p.height = phys.height; p.weight = phys.weight; p.wingspan = phys.wingspan; p.physTrait = phys.physTrait;
+    if (p.stats) p.stats.size = phys.sizeStat;
+  }
+  const base = emptySeasonStats();
+  if (!p.seasonStats || typeof p.seasonStats !== 'object') {
+    p.seasonStats = base;
+  } else {
+    const s = p.seasonStats;
+    const gp = Number.isFinite(s.gp) && s.gp > 0 ? s.gp : 0;
+    const pts = Number.isFinite(s.pts) && s.pts >= 0 ? s.pts : 0;
+    s.gp = gp;
+    s.pts = pts;
+    // 修復從舊版升級時 min/fga/fta/tov/defImp 遺失導致 NaN 歸零的問題
+    if (!Number.isFinite(s.min) || (gp > 0 && s.min <= 0)) {
+      s.min = gp > 0 ? Math.round(gp * 28 * 10) / 10 : 0;
     }
-    if (!p.seasonStats) p.seasonStats = emptySeasonStats();
-    if (!p.career) p.career = { gp: 0, pts: p.careerPts || 0, reb: 0, ast: 0 };
-  });
+    if (!Number.isFinite(s.fga) || (gp > 0 && pts > 0 && s.fga <= 0)) {
+      s.fga = gp > 0 ? Math.max(gp, Math.round(pts * 0.82)) : 0;
+      s.fgm = Math.min(s.fga, Math.round(s.fga * 0.46));
+    }
+    if (!Number.isFinite(s.tpa) || (gp > 0 && pts > 0 && s.tpa === 0 && s.fga > 0)) {
+      s.tpa = Math.round(s.fga * 0.34);
+      s.tpm = Math.min(s.tpa, Math.round(s.tpa * 0.36));
+    }
+    if (!Number.isFinite(s.fta) || (gp > 0 && pts > 0 && s.fta <= 0)) {
+      s.fta = gp > 0 ? Math.round(pts * 0.24) : 0;
+      s.ftm = Math.min(s.fta, Math.round(s.fta * 0.78));
+    }
+    if (!Number.isFinite(s.tov) || (gp > 0 && s.tov < 0)) {
+      s.tov = gp > 0 ? Math.round(gp * 1.5) : 0;
+    }
+    Object.keys(base).forEach(k => {
+      if (!Number.isFinite(s[k])) s[k] = 0;
+    });
+  }
+  if (!p.career || typeof p.career !== 'object') {
+    p.career = { gp: p.seasonStats.gp || 0, pts: Number.isFinite(p.careerPts) ? p.careerPts : (p.seasonStats.pts || 0), reb: p.seasonStats.reb || 0, ast: p.seasonStats.ast || 0 };
+  } else {
+    ['gp','pts','reb','ast'].forEach(k => { if (!Number.isFinite(p.career[k])) p.career[k] = 0; });
+  }
+}
+
+function ensureTeamIntegrity(team) {
+  const tsBase = emptyTeamStats();
+  if (!team.teamStats || typeof team.teamStats !== 'object') {
+    team.teamStats = tsBase;
+  } else {
+    Object.keys(tsBase).forEach(k => { if (!Number.isFinite(team.teamStats[k])) team.teamStats[k] = 0; });
+  }
+  team.roster.forEach(sanitizePlayer);
   if (!team.rotation) autoBuildRotation(team);
 }
 
@@ -773,9 +817,13 @@ function loadGame() {
     if (raw) {
       G = JSON.parse(raw);
       if (G && G.teams) G.teams.forEach(ensureTeamIntegrity);
-      if (G && !G.news) G.news = [{ id: 'n0', season: G.season || 1, game: G.gameNum || 0, cat: '聯盟焦點', title: '已升級至 HoopGM 10.0 引擎！', body: '已啟用進階數據、位置上場比例與完整休賽季流程。' }];
+      if (G && G.faPool) G.faPool.forEach(sanitizePlayer);
+      if (G && G.draftedRights) G.draftedRights.forEach(sanitizePlayer);
+      if (G && G.draft && G.draft.prospects) G.draft.prospects.forEach(sanitizePlayer);
+      if (G && !G.news) G.news = [{ id: 'n0', season: G.season || 1, game: G.gameNum || 0, cat: '聯盟焦點', title: '已升級至 HoopGM 10.2 引擎！', body: '已修復舊存檔數據遷移並啟用進階數據、位置上場比例與完整休賽季流程。' }];
       if (G && !G.gameLogs) G.gameLogs = [];
       if (G && !G.draftedRights) G.draftedRights = [];
+      if (G) saveGame();
     }
   } catch (e) { console.error(e); }
   if (!G) UI.initPool = buildCreationPool();
@@ -995,7 +1043,7 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       p.career.gp += 1; p.career.pts += actualPts; p.career.reb += reb; p.career.ast += ast;
 
       teamReb += reb; teamAst += ast; teamTpm += tpm; teamTpa += tpa;
-      boxArr.push({ id: p.id, name: p.name, pos: p.pos, min: Math.round(min), pts: actualPts, reb, ast, stl, blk, fgm, fga: estFga, tpm, tpa, pm });
+      boxArr.push({ id: p.id, name: p.name, pos: p.pos, min: Math.round(min), pts: actualPts, reb, ast, stl, blk, fgm, fga: estFga, tpm, tpa, pm, _p: p });
 
       if (tm.id === 'user') {
         const fatAdd = Math.round(pct * 0.14) - G.staff.medical + (pct > 85 ? 6 : 0);
@@ -1010,6 +1058,36 @@ function simSingleMatch(teamA, teamB, opts = {}) {
         addNews('聯盟焦點', `🔥 狂轟 ${actualPts} 分！${tm.name} ${p.name} 打出生涯代表作`, `全場 ${fgm}/${estFga} 投籃、${reb} 籃板 ${ast} 助攻，率隊寫下焦點之夜！`, tm.id, p.id);
       }
     });
+
+    // 校準單場 Box Score 總得分與球隊實際比分完全一致
+    if (boxArr.length > 0) {
+      let sumPts = boxArr.reduce((acc, r) => acc + r.pts, 0);
+      let delta = sc - sumPts;
+      let guard = 0;
+      const byMin = [...boxArr].sort((a, b) => b.min - a.min);
+      while (delta !== 0 && guard < 40) {
+        const row = byMin[guard % byMin.length];
+        if (delta > 0) {
+          const add = delta >= 2 ? 2 : 1;
+          row.pts += add;
+          if (add === 2) { row.fgm += 1; row.fga += 1; row._p.seasonStats.fgm += 1; row._p.seasonStats.fga += 1; }
+          else { row._p.seasonStats.ftm += 1; row._p.seasonStats.fta += 1; }
+          row._p.seasonStats.pts += add;
+          row._p.career.pts += add;
+          delta -= add;
+        } else if (delta < 0 && row.pts >= 2 && row.fgm > row.tpm) {
+          const sub = (delta <= -2 && row.pts >= 2) ? 2 : 1;
+          row.pts -= sub;
+          if (sub === 2) { row.fgm -= 1; row._p.seasonStats.fgm = Math.max(0, row._p.seasonStats.fgm - 1); }
+          else { row._p.seasonStats.ftm = Math.max(0, row._p.seasonStats.ftm - 1); }
+          row._p.seasonStats.pts = Math.max(0, row._p.seasonStats.pts - sub);
+          row._p.career.pts = Math.max(0, row._p.career.pts - sub);
+          delta += sub;
+        }
+        guard++;
+      }
+      boxArr.forEach(r => delete r._p);
+    }
 
     tm.teamStats.reb += teamReb; tm.teamStats.ast += teamAst;
     tm.teamStats.tpm += teamTpm; tm.teamStats.tpa += teamTpa;
@@ -1837,7 +1915,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 10.0 創隊初始化</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 10.2 創隊初始化</div>
         <span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>
       </div>
     </div>
@@ -2605,7 +2683,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 10.0 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 10.2 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
