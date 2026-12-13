@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 13.0 籃球經理人 (2K王朝典藏版)</title>
+  <title>HoopGM 13.3 籃球經理人 (九大歷史傳奇特性版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -227,12 +227,70 @@ const FRANCHISE_DIRS = {
 const DEV_TRAITS = ['早熟型', '標準型', '標準型', '大器晚成', '爆發波動型'];
 
 const POS_PHYS_BASE = {
-  PG: { hMin: 180, hMax: 199, hAvg: 189, wMin: 77, wMax: 97, wAvg: 86, wsBase: 196 },
-  SG: { hMin: 190, hMax: 204, hAvg: 196, wMin: 85, wMax: 104, wAvg: 94, wsBase: 205 },
-  SF: { hMin: 198, hMax: 210, hAvg: 203, wMin: 94, wMax: 113, wAvg: 102, wsBase: 213 },
-  PF: { hMin: 203, hMax: 215, hAvg: 208, wMin: 101, wMax: 121, wAvg: 110, wsBase: 219 },
-  C:  { hMin: 208, hMax: 225, hAvg: 214, wMin: 100, wMax: 129, wAvg: 115, wsBase: 226 }
+  PG: { hMin: 180, hMax: 198, hAvg: 189, wMin: 78, wMax: 96, wAvg: 86, wsBase: 196 },
+  SG: { hMin: 190, hMax: 203, hAvg: 196, wMin: 85, wMax: 103, wAvg: 94, wsBase: 204 },
+  SF: { hMin: 197, hMax: 209, hAvg: 202, wMin: 93, wMax: 112, wAvg: 101, wsBase: 211 },
+  PF: { hMin: 202, hMax: 213, hAvg: 207, wMin: 100, wMax: 120, wAvg: 109, wsBase: 217 },
+  C:  { hMin: 207, hMax: 221, hAvg: 213, wMin: 102, wMax: 128, wAvg: 114, wsBase: 224 }
 };
+
+// 九大 NBA 歷史級傳奇（Unicorn）極稀少模板：涵蓋體型怪物、歷史射神、攻防殺手、禁區魔獸與防守巨匠
+const UNICORN_TEMPLATES = [
+  {
+    key: 'curry', label: '🦄 歷史射神', archName: '雙能衛得分手', pos: 'PG', secPos: ['SG'],
+    hRange: [188, 191], wRange: [84, 88], wsAdd: [4, 7], badge: '三分冷箭', usage: 30,
+    traitDesc: '無球引力：全隊空間 +6（搭傳統長人不擁擠）、無視高大對位壓制減半、三分產量與命中率突破上限',
+    floors: { three: 96, stamina: 94, mid: 90, iq: 90, play: 84, fin: 83 }
+  },
+  {
+    key: 'mj', label: '🦄 籃球之神', archName: '雙能衛得分手', pos: 'SG', secPos: ['SF'],
+    hRange: [198, 200], wRange: [96, 100], wsAdd: [12, 15], badge: '關鍵先生', usage: 32,
+    traitDesc: '致命殺手：季後賽與關鍵時刻團隊戰力 +2.2、攻防一體外線鎖死與極致中距離終結',
+    floors: { mid: 95, fin: 92, ath: 94, perDef: 92, steal: 90, iq: 90, stamina: 92 }
+  },
+  {
+    key: 'lbj', label: '🦄 全能坦克', archName: '全能組織前鋒', pos: 'SF', secPos: ['PF', 'PG'],
+    hRange: [203, 206], wRange: [111, 116], wsAdd: [10, 13], badge: '球場指揮官', usage: 29,
+    traitDesc: '坦克統治：壯碩體型兼具頂級爆發力與控場，跨位置打 PG 可直接以體重與速度碾壓後衛',
+    floors: { fin: 88, ath: 89, play: 85, iq: 90, perDef: 80, reb: 80, three: 76 }
+  },
+  {
+    key: 'kd', label: '🦄 死神長人', archName: '雙能衛得分手', pos: 'SF', secPos: ['PF', 'SG'],
+    hRange: [208, 211], wRange: [102, 108], wsAdd: [13, 17], badge: '關鍵先生', usage: 29,
+    traitDesc: '無視干擾跳投：210cm 級距極致中遠投與長臂，面對任何外線換防壓制減半',
+    floors: { mid: 92, three: 88, fin: 85, ath: 82, rimDef: 78, iq: 84 }
+  },
+  {
+    key: 'shaq', label: '🦄 禁區魔獸', archName: '低位背框巨獸', pos: 'C', secPos: [],
+    hRange: [215, 217], wRange: [138, 146], wsAdd: [14, 18], badge: '禁區門神', usage: 30,
+    traitDesc: '禁區毀滅者：超重裝內線對抗壓制力倍增、極高禁區終結並大量製造犯規罰球',
+    floors: { fin: 96, reb: 92, rimDef: 90, ath: 84, stamina: 84 }
+  },
+  {
+    key: 'jokic', label: '🦄 魔術巨塔', archName: '低位背框巨獸', pos: 'C', secPos: ['PF'],
+    hRange: [211, 213], wRange: [122, 128], wsAdd: [9, 12], badge: '球場指揮官', usage: 28,
+    traitDesc: '中鋒大腦：全隊進攻串聯戰力 +1.4、歷史級高位策應與全能得分手感',
+    floors: { play: 90, iq: 95, fin: 88, mid: 86, three: 80, reb: 88 }
+  },
+  {
+    key: 'wemby', label: '🦄 外星神獸', archName: '空間型五號位', pos: 'C', secPos: ['PF', 'SF'],
+    hRange: [221, 225], wRange: [98, 106], wsAdd: [18, 22], badge: '禁區門神', usage: 27,
+    traitDesc: '禁飛區結界：跨世代 224cm/244cm 站立摸高壓制、封阻產量與護框威懾極大化',
+    floors: { rimDef: 94, ath: 82, three: 78, reb: 85, fin: 83, perDef: 78 }
+  },
+  {
+    key: 'magic', label: '🦄 魔術控衛', archName: '地板流指揮官', pos: 'PG', secPos: ['SF', 'PF'],
+    hRange: [203, 206], wRange: [100, 106], wsAdd: [9, 13], badge: '球場指揮官', usage: 28,
+    traitDesc: '巨人控衛視野：205cm 主打控衛自帶錯位身高壓制、全隊進攻串聯戰力 +1.4',
+    floors: { play: 95, iq: 94, fin: 86, reb: 82, mid: 84, three: 78 }
+  },
+  {
+    key: 'hakeem', label: '🦄 防守巨匠', archName: '禁區藍領門神', pos: 'C', secPos: ['PF'],
+    hRange: [211, 214], wRange: [110, 116], wsAdd: [14, 17], badge: '禁區門神', usage: 26,
+    traitDesc: '防守體系核心：單人撐起頂級防線（對手團隊進攻戰力 -1.8），兼具禁區腳步與中距離',
+    floors: { rimDef: 95, perDef: 85, reb: 92, steal: 85, mid: 86, fin: 88, iq: 90 }
+  }
+];
 
 const CN_SURNAMES = ['陳','林','張','王','李','吳','黃','周','蔡','劉','許','鄭','謝','郭','洪','曾','廖','賴','徐','蘇','莊','葉','呂','江','何','羅','高','蕭','潘','簡'];
 const CN_GIVENS = ['宇軒','冠宇','子豪','承翰','柏宇','彥廷','家豪','俊傑','哲瑋','宗翰','凱文','志豪','明哲','書豪','庭瑋','柏翰','品睿','宥辰','冠廷','建宏','致遠','家瑋','承恩','昱翔','振宇','皓宇','柏勳','威廷','睿恩','楷翔'];
@@ -303,6 +361,7 @@ let UI = {
   newsCat: '全部',
   rosterSub: 'plan', // plan, rot, list
   rotPos: 'PG',
+  rotSort: 'fit',
   tradeSub: 'trade', // trade, fa
   faPosFilter: 'ALL',
   faSort: 'ovr',
@@ -361,28 +420,71 @@ function calcSizeStatFromPhys(pos, h, w, ws) {
 
 function genPhysicals(pos, arch, region, sizeHint) {
   const b = POS_PHYS_BASE[pos] || POS_PHYS_BASE.SF;
-  const sizeBias = (sizeHint - 72) / 14;
-  let h = Math.round(b.hAvg + sizeBias * 4.2 + rand(-5, 5));
-  if (pos === 'C' && Math.random() < 0.08) h = rand(219, 225);
-  else if (pos === 'PG' && Math.random() < 0.08) h = rand(197, 202);
-  if (region && region.id === 'AFR') h += rand(1, 3);
-  if (region && region.id === 'AME') h -= rand(0, 2);
+  // 真實常態鐘形分布：80% 球員集中於位置均高 ±4cm 內，極端高大或長臂極少出現
+  const sizeBias = clampF((sizeHint - 72) / 18, -1.2, 1.2);
+  let h = Math.round(b.hAvg + sizeBias * 2.4 + gaussNoise(2.8));
+  if (region && region.id === 'AFR') h += Math.random() < 0.45 ? 2 : 0;
+  if (region && region.id === 'AME') h -= Math.random() < 0.45 ? 2 : 0;
   h = clamp(h, b.hMin, b.hMax);
 
-  let wsBonus = rand(3, 13);
-  if (arch && (arch.hi.includes('rimDef') || arch.hi.includes('perDef') || arch.hi.includes('size'))) wsBonus += rand(2, 6);
-  if (region && region.id === 'AFR') wsBonus += rand(3, 6);
-  if (h >= 219 && Math.random() < 0.65) wsBonus = rand(15, 22);
-  const ws = clamp(h + wsBonus, h - 2, h + 23);
+  // 臂展差採常態分布（均值 +7.5cm），+14cm 以上僅約 1~2% 出現
+  let wsBonus = Math.round(7.5 + gaussNoise(2.5));
+  if (arch && (arch.hi.includes('rimDef') || arch.hi.includes('perDef'))) wsBonus += 1;
+  if (region && region.id === 'AFR') wsBonus += 2;
+  wsBonus = clamp(wsBonus, 1, 16);
+  const ws = h + wsBonus;
 
-  let w = Math.round(b.wAvg + (h - b.hAvg) * 0.85 + rand(-9, 9));
-  if (arch && (arch.name === '低位背框巨獸' || arch.name === '鐵血籃板苦工')) w += rand(4, 10);
-  if (arch && (arch.name === '閃電快攻箭頭' || arch.name === '純三分冷箭手')) w -= rand(2, 6);
-  if (pos === 'C' && h >= 214 && Math.random() < 0.25) w = rand(96, 106);
-  w = clamp(w, b.wMin - 4, b.wMax + 4);
+  let w = Math.round(b.wAvg + (h - b.hAvg) * 0.85 + gaussNoise(4.8));
+  if (arch && (arch.name === '低位背框巨獸' || arch.name === '鐵血籃板苦工')) w += rand(3, 6);
+  if (arch && (arch.name === '閃電快攻箭頭' || arch.name === '純三分冷箭手')) w -= rand(2, 5);
+  w = clamp(w, b.wMin - 2, b.wMax + 2);
 
   const sizeStat = calcSizeStatFromPhys(pos, h, w, ws);
   return { height: h, weight: w, wingspan: ws, sizeStat, physTrait: getPhysTrait(pos, h, w, ws) };
+}
+
+// 真實生物力學權衡定律：一般球員無法同時兼得「極端身高/壯碩」與「頂級敏捷/投射/組織」
+function applyRealWorldTradeoffs(pos, phys, stats) {
+  const b = POS_PHYS_BASE[pos] || POS_PHYS_BASE.SF;
+  const hDelta = phys.height - b.hAvg;
+  const wDelta = phys.weight - b.wAvg;
+
+  // 1) 該位置明顯高大且壯碩 → 敏捷爆發與外線橫移單防受限
+  if (hDelta >= 4 && wDelta >= 5) {
+    stats.ath = Math.min(stats.ath - 4, 78);
+    stats.perDef = Math.min(stats.perDef - 3, 77);
+  }
+  // 2) 重裝體型（115kg+）→ 速度爆發與體能續航受限
+  if (phys.weight >= 115) {
+    stats.ath = Math.min(stats.ath, 76);
+    stats.stamina = Math.min(stats.stamina, 82);
+  }
+  // 3) 206cm+ 高大射手 → 無法同時擁有後衛級爆發力與頂級組織（防量產 KD / LBJ）
+  if (phys.height >= 206 && stats.three >= 81) {
+    stats.ath = Math.min(stats.ath, 78);
+    stats.play = Math.min(stats.play, 73);
+  }
+  // 4) 210cm+ 長人 → 投籃與組織不可同時達頂級（防量產 Jokic）
+  if (phys.height >= 210) {
+    if (stats.three >= 78 && stats.play >= 72) stats.play = Math.min(stats.play, 70);
+    if (stats.play >= 78) stats.three = Math.min(stats.three, 74);
+  }
+  // 5) 217cm+ 傳統巨塔 → 機動性、外線單防與控場受物理限制（防量產 Wemby）
+  if (phys.height >= 217) {
+    stats.ath = Math.min(stats.ath, 72);
+    stats.perDef = Math.min(stats.perDef, 69);
+    stats.three = Math.min(stats.three, 73);
+    stats.play = Math.min(stats.play, 66);
+  }
+  // 6) 矮小敏捷後衛（<=190cm）→ 禁區護框與籃板受限
+  if (phys.height <= 190) {
+    stats.rimDef = Math.min(stats.rimDef, 56);
+    stats.reb = Math.min(stats.reb, 66);
+  }
+  // 常規球員三分上限收斂於 92、中距離收斂於 91，凸顯歷史射神與籃球之神的歷史級水準
+  stats.three = Math.min(stats.three, 92);
+  stats.mid = Math.min(stats.mid, 91);
+  Object.keys(stats).forEach(k => { stats[k] = clamp(stats[k], 32, 95); });
 }
 
 function calcOvr(s, phys) {
@@ -407,9 +509,68 @@ function calcSalary(ovr, age, pot, awards = 0) {
   return Math.round(base * 10) / 10;
 }
 
+// ===== Multi-Position & LBJ-Style Versatile Player Engine =====
+function computeSecondaryPositions(pos, height, weight, wingspan, stats, ovr, forceUnicorn = false) {
+  const sec = [];
+  const add = (p) => { if (p !== pos && !sec.includes(p)) sec.push(p); };
+  const s = stats || {};
+
+  // 1) 相鄰位置依體測與技術自然解鎖
+  if (pos === 'PG') {
+    if (height >= 186 && (s.three >= 70 || s.fin >= 74 || s.perDef >= 72)) add('SG');
+  } else if (pos === 'SG') {
+    if (s.play >= 74 && height <= 201) add('PG');
+    if (height >= 196 && (s.perDef >= 70 || s.reb >= 64 || wingspan >= 208)) add('SF');
+  } else if (pos === 'SF') {
+    if (height <= 204 && (s.three >= 70 || s.perDef >= 72)) add('SG');
+    if (height >= 201 && (s.reb >= 68 || weight >= 102 || s.rimDef >= 68)) add('PF');
+  } else if (pos === 'PF') {
+    if (height <= 209 && (s.three >= 68 || s.perDef >= 70 || s.ath >= 74)) add('SF');
+    if ((height >= 206 || wingspan >= 218) && (s.rimDef >= 74 || s.reb >= 75)) add('C');
+  } else if (pos === 'C') {
+    if (height <= 217 && (s.three >= 66 || s.mid >= 72 || s.ath >= 72)) add('PF');
+  }
+
+  // 2) LBJ 型控球前鋒：門檻提高（組織 >= 83 且 球商 >= 82），極少數前鋒才能跨位置打 PG
+  if ((pos === 'SF' || pos === 'PF') && s.play >= 83 && s.iq >= 82) {
+    add('PG');
+  }
+
+  // 3) 追夢綠型小球五號：需頂級護框 + 籃板 + 對抗/臂展
+  if ((pos === 'SF' || pos === 'PF') && s.rimDef >= 80 && s.reb >= 79 && (weight >= 105 || wingspan >= 217)) {
+    add('C');
+  }
+
+  // 4) 僅世代奇才（Unicorn）才享有位置無界特權
+  if (forceUnicorn) {
+    if (pos === 'SF' || pos === 'PF') { add('PF'); add('SF'); add('PG'); if (height <= 207) add('SG'); }
+    else if (pos === 'C') { add('PF'); if (s.three >= 74) add('SF'); }
+  }
+
+  return sec.slice(0, 3);
+}
+
+function formatPos(p) {
+  if (!p) return '';
+  if (typeof p === 'string') return p;
+  const sec = Array.isArray(p.secPos) ? p.secPos : [];
+  return sec.length ? `${p.pos}/${sec.join('/')}` : p.pos;
+}
+
+function hasPos(p, pos) {
+  if (!p) return false;
+  if (p.pos === pos) return true;
+  return Array.isArray(p.secPos) && p.secPos.includes(pos);
+}
+
 function genPlayer(opts = {}) {
-  const arch = opts.arch || pick(ARCHETYPES);
-  const pos = opts.pos || pick(arch.pos);
+  const unicornTpl = opts.unicornKey
+    ? (UNICORN_TEMPLATES.find(u => u.key === opts.unicornKey) || pick(UNICORN_TEMPLATES))
+    : null;
+  const arch = unicornTpl
+    ? (ARCHETYPES.find(a => a.name === unicornTpl.archName) || pick(ARCHETYPES))
+    : (opts.arch || pick(ARCHETYPES));
+  const pos = unicornTpl ? unicornTpl.pos : (opts.pos || pick(arch.pos));
   const region = opts.region || (Math.random() < 0.26 ? pick(REGIONS.slice(1)) : REGIONS[0]);
   const age = opts.age || rand(19, 32);
   const targetOvr = opts.targetOvr || rand(64, 88);
@@ -424,9 +585,30 @@ function genPlayer(opts = {}) {
     stats[k] = clamp(v, 32, 97);
   });
   stats.stamina = clamp(targetOvr + (arch.hi.includes('stamina') ? 14 : rand(-5, 8)) - Math.max(0, age - 30) * 2, 48, 98);
-  const phys = genPhysicals(pos, arch, region, stats.size);
+
+  let phys;
+  if (unicornTpl) {
+    // 世代奇才：突破常規體測與能力權衡（若為選秀新秀則按年齡略微縮放初始數值，但保留怪物靜態天賦）
+    const h = rand(unicornTpl.hRange[0], unicornTpl.hRange[1]);
+    const w = rand(unicornTpl.wRange[0], unicornTpl.wRange[1]);
+    const ws = h + rand(unicornTpl.wsAdd[0], unicornTpl.wsAdd[1]);
+    const sizeStat = calcSizeStatFromPhys(pos, h, w, ws);
+    phys = { height: h, weight: w, wingspan: ws, sizeStat, physTrait: getPhysTrait(pos, h, w, ws) || '世代奇才' };
+    const youthScale = age <= 20 ? 0.88 : 1.0;
+    Object.entries(unicornTpl.floors).forEach(([k, floorVal]) => {
+      const capMax = (unicornTpl.key === 'curry' && k === 'three') ? 99 : 98;
+      stats[k] = clamp(Math.max(stats[k], Math.round(floorVal * youthScale) + rand(0, 3)), 40, capMax);
+    });
+    if (unicornTpl.key === 'shaq') stats.three = rand(34, 42);
+  } else {
+    phys = genPhysicals(pos, arch, region, stats.size);
+    applyRealWorldTradeoffs(pos, phys, stats);
+  }
   stats.size = phys.sizeStat;
   const ovr = calcOvr(stats, { pos, height: phys.height, weight: phys.weight, wingspan: phys.wingspan });
+  const secPos = unicornTpl
+    ? [...unicornTpl.secPos]
+    : (opts.secPos || computeSecondaryPositions(pos, phys.height, phys.weight, phys.wingspan, stats, ovr, false));
   const truePot = opts.truePot || clamp(ovr + (age <= 22 ? rand(6, 18) : age <= 26 ? rand(1, 7) : 0), ovr, 98);
   const scoutErr = opts.scoutErr !== undefined ? opts.scoutErr : rand(4, 10);
   const salary = opts.salary || calcSalary(ovr, age, truePot);
@@ -439,10 +621,13 @@ function genPlayer(opts = {}) {
   return {
     id: 'p_' + Math.random().toString(36).slice(2, 9),
     name: genName(region.id),
-    pos, age,
+    pos, secPos, age,
     height: phys.height, weight: phys.weight, wingspan: phys.wingspan, physTrait: phys.physTrait,
     arch: arch.name,
-    badge: arch.badge || (ovr >= 86 ? '關鍵先生' : ''),
+    unicornKey: unicornTpl ? unicornTpl.key : '',
+    unicornTag: unicornTpl ? unicornTpl.label : '',
+    unicornDesc: unicornTpl ? unicornTpl.traitDesc : '',
+    badge: (unicornTpl ? unicornTpl.badge : arch.badge) || (ovr >= 86 ? '關鍵先生' : ''),
     usage: clamp(arch.usage + rand(-3, 4), 10, 34),
     stats, ovr, truePot,
     scoutPotMin: clamp(truePot - scoutErr, 58, 99),
@@ -501,6 +686,9 @@ function sanitizePlayer(p) {
   if (p.untouchable === undefined) p.untouchable = false;
   if (p.extRejected === undefined) p.extRejected = false;
   if (!Array.isArray(p.awardLog)) p.awardLog = [];
+  if (!Array.isArray(p.secPos)) {
+    p.secPos = computeSecondaryPositions(p.pos, p.height || 200, p.weight || 95, p.wingspan || 208, p.stats || {}, p.ovr || 72);
+  }
 }
 
 // ===== Modern Advanced Analytics (PER, EPM, LEBRON, TS%, USG%) =====
@@ -549,12 +737,34 @@ function calcPlayerAdvanced(p) {
 }
 
 // ===== Position Rotation Matrix (Each Position Sums to 100%) =====
-function getPosFitPenalty(playerPos, assignedPos) {
-  const dist = Math.abs((POS_IDX[playerPos] ?? 2) - (POS_IDX[assignedPos] ?? 2));
-  if (dist === 0) return 0;
-  if (dist === 1) return 2.2;
-  if (dist === 2) return 6.5;
+function getPosFitPenalty(playerOrPos, assignedPos) {
+  if (!playerOrPos) return 0;
+  if (typeof playerOrPos === 'string') {
+    const dist = Math.abs((POS_IDX[playerOrPos] ?? 2) - (POS_IDX[assignedPos] ?? 2));
+    return dist === 0 ? 0 : dist === 1 ? 2.2 : dist === 2 ? 6.5 : 12.5;
+  }
+  const p = playerOrPos;
+  if (p.pos === assignedPos) return 0;
+  const sec = Array.isArray(p.secPos) ? p.secPos : [];
+  if (sec.includes(assignedPos)) return 0; // 次位置技術無扣分，由身高臂展對位引擎自然決定錯位優劣
+  const allPos = [p.pos, ...sec];
+  let minDist = 9;
+  allPos.forEach(pp => {
+    const d = Math.abs((POS_IDX[pp] ?? 2) - (POS_IDX[assignedPos] ?? 2));
+    if (d < minDist) minDist = d;
+  });
+  if (minDist <= 0) return 0;
+  if (minDist === 1) return 2.2;
+  if (minDist === 2) return 6.5;
   return 12.5;
+}
+
+function getPosFitMeta(p, assignedPos) {
+  if (p.pos === assignedPos) return { tier: 0, pen: 0, label: '本職', cls: 'green' };
+  if (Array.isArray(p.secPos) && p.secPos.includes(assignedPos)) return { tier: 1, pen: 0, label: '次職', cls: '' };
+  const pen = getPosFitPenalty(p, assignedPos);
+  if (pen <= 2.5) return { tier: 2, pen, label: `客串-${pen}`, cls: 'warn' };
+  return { tier: 3, pen, label: `錯位-${pen}`, cls: 'warn' };
 }
 
 function autoBuildRotation(team) {
@@ -567,8 +777,8 @@ function autoBuildRotation(team) {
   POSITIONS.forEach(pos => {
     let rem = 100;
     const candidates = [...active].sort((a, b) => {
-      const scoreA = a.ovr - getPosFitPenalty(a.pos, pos) * 2.2 - (playerTotal[a.id] >= 70 ? 25 : 0);
-      const scoreB = b.ovr - getPosFitPenalty(b.pos, pos) * 2.2 - (playerTotal[b.id] >= 70 ? 25 : 0);
+      const scoreA = a.ovr - getPosFitPenalty(a, pos) * 2.2 - (playerTotal[a.id] >= 70 ? 25 : 0);
+      const scoreB = b.ovr - getPosFitPenalty(b, pos) * 2.2 - (playerTotal[b.id] >= 70 ? 25 : 0);
       return scoreB - scoreA;
     });
     for (let i = 0; i < candidates.length && rem > 0; i++) {
@@ -723,7 +933,7 @@ function computeLadderList(tier, rookiesOnly) {
         ? (adv.ppg * 1.35 + adv.rpg * 0.8 + adv.apg * 1.1 + adv.spg * 1.5 + adv.bpg * 1.4 + adv.epm * 2.2 + (adv.per - 12) * 0.55 + winPct * 5.0)
         : (adv.ppg * 1.15 + adv.rpg * 0.65 + adv.apg * 0.95 + adv.spg * 1.4 + adv.bpg * 1.2 + adv.epm * 2.8 + adv.lebron * 2.0 + (adv.per - 15) * 0.65 + (adv.tsPct - 55) * 0.22 + winPct * 18.0);
       candidates.push({
-        id: p.id, name: p.name, pos: p.pos, age: p.age, ovr: p.ovr,
+        id: p.id, name: p.name, pos: formatPos(p), age: p.age, ovr: p.ovr,
         teamId: t.id, teamName: t.name, teamAbbr: t.abbr, record: `${t.wins}-${t.losses}`,
         winPct, score: Math.round(score * 10) / 10,
         ppg: adv.ppg, rpg: adv.rpg, apg: adv.apg, spg: adv.spg, bpg: adv.bpg,
@@ -768,7 +978,12 @@ function updateLadders(announce = true) {
 // ===== Richer Creation Pool (100 Players) & 60-Prospect Draft Class =====
 function buildCreationPool() {
   const pool = [];
-  for (let i = 0; i < 10; i++) pool.push(genPlayer({ targetOvr: rand(84, 89), age: rand(23, 29), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+  // 創隊 100 人市場最多僅出現 1 名世代奇才（50% 機率出現），保持極高稀有度
+  const hasMarketUnicorn = Math.random() < 0.5;
+  if (hasMarketUnicorn) {
+    pool.push(genPlayer({ targetOvr: rand(86, 89), age: rand(22, 27), truePot: rand(94, 98), unicornKey: pick(UNICORN_TEMPLATES).key }));
+  }
+  for (let i = hasMarketUnicorn ? 1 : 0; i < 10; i++) pool.push(genPlayer({ targetOvr: rand(84, 88), age: rand(23, 29), arch: ARCHETYPES[i % ARCHETYPES.length] }));
   for (let i = 0; i < 24; i++) pool.push(genPlayer({ targetOvr: rand(77, 83), age: rand(21, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
   for (let i = 0; i < 40; i++) pool.push(genPlayer({ targetOvr: rand(70, 76), age: rand(20, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
   for (let i = 0; i < 26; i++) pool.push(genPlayer({ targetOvr: rand(63, 69), age: rand(19, 25), truePot: rand(78, 94), isRookie: i < 14, arch: ARCHETYPES[i % ARCHETYPES.length] }));
@@ -785,6 +1000,9 @@ function generateDraftClass(season) {
   else { grade = '歷史小年'; stars = 0; allStars = 2; starters = 10; }
 
   const posLean = Math.random() < 0.25 ? pick(POSITIONS) : '均衡';
+  // 選秀奇才稀有度：歷史大年 70%、選秀大年 30%、標準年 10%、小年 0%（平均每 4~5 季才出 1 位）
+  const unicornChance = grade === '歷史大年' ? 0.70 : grade === '選秀大年' ? 0.30 : grade === '標準年份' ? 0.10 : 0;
+  const hasDraftUnicorn = Math.random() < unicornChance;
   const list = [];
   for (let i = 0; i < 60; i++) {
     let truePot = rand(65, 76), targetOvr = rand(59, 67);
@@ -798,7 +1016,9 @@ function generateDraftClass(season) {
     const arch = posLean !== '均衡' && Math.random() < 0.45
       ? pick(ARCHETYPES.filter(a => a.pos.includes(posLean)))
       : pick(ARCHETYPES);
-    const p = genPlayer({ age, targetOvr, truePot, arch, scoutErr: rand(6, 12), isRookie: true });
+    const p = (i === 0 && hasDraftUnicorn)
+      ? genPlayer({ age: rand(19, 20), targetOvr: rand(76, 80), truePot: rand(95, 98), scoutErr: rand(4, 7), isRookie: true, unicornKey: pick(UNICORN_TEMPLATES).key })
+      : genPlayer({ age, targetOvr, truePot, arch, scoutErr: rand(6, 12), isRookie: true });
     p.salary = Math.max(1.5, Math.round((8.5 - i * 0.14) * 10) / 10);
     p.years = 4;
     p.contractType = 'RFA新秀約';
@@ -859,12 +1079,25 @@ function initNewGame() {
   }
 
   const teams = [userTeam];
+  // 全聯盟 29 支主聯盟 AI 球隊中，從 9 大歷史傳奇模板隨機抽出 5 位投放（全聯盟佔比約 1%）
+  const shuffledUnicorns = [...UNICORN_TEMPLATES].sort(() => Math.random() - 0.5).slice(0, 5);
+  const unicornHostIndices = [];
+  while (unicornHostIndices.length < 5 && unicornHostIndices.length < t1Pool.length) {
+    const rIdx = rand(0, t1Pool.length - 1);
+    if (!unicornHostIndices.includes(rIdx)) unicornHostIndices.push(rIdx);
+  }
   t1Pool.forEach((t, idx) => {
     const style = idx % 5 === 0 ? 'contender' : idx % 4 === 3 ? 'rebuilder' : 'mid';
+    const roster = makeAiRoster(1, style);
+    const uSlot = unicornHostIndices.indexOf(idx);
+    if (uSlot !== -1) {
+      const uTpl = shuffledUnicorns[uSlot];
+      roster[0] = genPlayer({ targetOvr: rand(87, 91), age: rand(20, 29), truePot: rand(95, 98), unicornKey: uTpl.key });
+    }
     const tm = {
       id: 'ai1_' + idx, name: t.name, abbr: t.abbr, color: t.color,
       tier: 1, conf: t.conf, market: t.market, wins: 0, losses: 0,
-      roster: makeAiRoster(1, style), rotation: null, tactic: pick(Object.keys(TACTICS)),
+      roster, rotation: null, tactic: pick(Object.keys(TACTICS)),
       chemistry: 75, teamStats: emptyTeamStats()
     };
     autoBuildRotation(tm);
@@ -974,7 +1207,7 @@ function evaluateLineup(team) {
       const pct = team.rotation[p.id]?.[pos] || 0;
       if (pct > 0) {
         const w = pct / 100;
-        const fitPen = getPosFitPenalty(p.pos, pos);
+        const fitPen = getPosFitPenalty(p, pos);
         weightedOvr += (p.ovr + (p.formMod || 0) * 0.75 - fitPen) * w;
         weightedThree += p.stats.three * w;
         weightedH += (p.height || 200) * w;
@@ -1008,7 +1241,13 @@ function evaluateLineup(team) {
 
   const denom = Math.max(1, totalPosWeight);
   const avgOvr = weightedOvr / denom;
-  const avgThree = weightedThree / denom;
+  const activeLegendKeys = new Set();
+  active.forEach(p => {
+    if (p.unicornKey && getPlayerRotSum(team, p.id) >= 35) activeLegendKeys.add(p.unicornKey);
+  });
+
+  // Curry 無球引力：有效團隊空間 +6，即使搭配無投射中鋒也能維持空間健康
+  const avgThree = (weightedThree / denom) + (activeLegendKeys.has('curry') ? 6 : 0);
   const avgHeight = Math.round(weightedH / denom);
   const avgWingspan = Math.round(weightedWs / denom);
   const avgWeight = Math.round(weightedW / denom);
@@ -1017,6 +1256,10 @@ function evaluateLineup(team) {
 
   // 適度收斂加減成幅度，避免單純靠詞條造成極端 80 勝／2 勝
   let mod = 0;
+  if (activeLegendKeys.has('curry')) mod += 1.1;  // 無球引力拉扯全場防線
+  if (activeLegendKeys.has('jokic') || activeLegendKeys.has('magic')) mod += 1.4; // 歷史級球場大腦串聯全隊
+  const defAura = activeLegendKeys.has('hakeem') ? 1.8 : 0; // 防守巨匠壓制對手全隊進攻
+  const clutchAura = activeLegendKeys.has('mj') ? 2.2 : 0;  // 籃球之神季後賽／關鍵時刻爆發
   if (!spacingOk) mod -= 1.8;
   if (usageConflict) mod -= 2.0;
   if ((team.chemistry || 75) >= 80) mod += 1.2;
@@ -1032,7 +1275,7 @@ function evaluateLineup(team) {
   const missingPct = POSITIONS.reduce((s, pos) => s + Math.max(0, 100 - getPosSum(team, pos)), 0);
   if (missingPct > 0) mod -= missingPct * 0.04;
 
-  return { power: avgOvr + mod, avgThree: Math.round(avgThree), avgHeight, avgWingspan, avgWeight, spacingOk, usageConflict, posFitPenalty: Math.round(posFitPenaltySum * 10) / 10, posProfiles, missingPct };
+  return { power: avgOvr + mod, defAura, clutchAura, avgThree: Math.round(avgThree), avgHeight, avgWingspan, avgWeight, spacingOk, usageConflict, posFitPenalty: Math.round(posFitPenaltySum * 10) / 10, posProfiles, missingPct };
 }
 
 function calcMatchupPhysEdge(evalA, evalB) {
@@ -1045,22 +1288,37 @@ function calcMatchupPhysEdge(evalA, evalB) {
     const wDiff = a.weight - b.weight;
     const lenDiff = hDiff * 0.55 + wsDiff * 0.45;
     const absLen = Math.abs(lenDiff);
+    // 校準壓制門檻：<7cm 為正常位置體型範圍不觸發壓制；僅明顯錯位(11cm+)或世代奇才(16cm+)才出現顯著身材壓制
     let lenEdge = 0;
-    if (absLen >= 13) lenEdge = Math.sign(lenDiff) * (2.6 + (absLen - 13) * 0.18);
-    else if (absLen >= 8) lenEdge = Math.sign(lenDiff) * (1.4 + (absLen - 8) * 0.24);
-    else if (absLen >= 4) lenEdge = Math.sign(lenDiff) * ((absLen - 3) * 0.28);
+    if (absLen >= 16) lenEdge = Math.sign(lenDiff) * (2.6 + (absLen - 16) * 0.22);
+    else if (absLen >= 11) lenEdge = Math.sign(lenDiff) * (1.3 + (absLen - 11) * 0.26);
+    else if (absLen >= 7) lenEdge = Math.sign(lenDiff) * ((absLen - 6) * 0.25);
+
+    // Curry（極快出手＋超遠射程）與 KD（極高出手點）面對身高／臂展壓制時懲罰減半
+    if (a.lead && (a.lead.unicornKey === 'curry' || a.lead.unicornKey === 'kd') && lenEdge < 0) lenEdge *= 0.5;
+    if (b.lead && (b.lead.unicornKey === 'curry' || b.lead.unicornKey === 'kd') && lenEdge > 0) lenEdge *= 0.5;
 
     let wtEdge = 0;
-    if (Math.abs(wDiff) >= 12) wtEdge = Math.sign(wDiff) * Math.min(1.2, (Math.abs(wDiff) - 10) * 0.06);
+    if (Math.abs(wDiff) >= 16) wtEdge = Math.sign(wDiff) * Math.min(1.2, (Math.abs(wDiff) - 14) * 0.06);
+    // Shaq 禁區毀滅者：重裝內線對抗壓制力倍增
+    if (a.lead && a.lead.unicornKey === 'shaq' && wDiff >= 10) wtEdge += 1.4;
+    if (b.lead && b.lead.unicornKey === 'shaq' && wDiff <= -10) wtEdge -= 1.4;
 
-    const edge = lenEdge + wtEdge;
+    // 極稀少「壯碩＋頂級體能」坦克壓制（如 LBJ 切入碾壓）
+    let athTankEdge = 0;
+    if (a.lead && b.lead) {
+      if (a.lead.weight - b.lead.weight >= 10 && (a.lead.stats?.ath || 70) >= 86) athTankEdge += 0.9;
+      if (b.lead.weight - a.lead.weight >= 10 && (b.lead.stats?.ath || 70) >= 86) athTankEdge -= 0.9;
+    }
+
+    const edge = lenEdge + wtEdge + athTankEdge;
     totalEdge += edge;
     posEdgesA[pos] = edge;
-    if (Math.abs(edge) > maxAbs && Math.abs(edge) >= 1.5 && a.lead && b.lead) {
+    if (Math.abs(edge) > maxAbs && Math.abs(edge) >= 2.1 && a.lead && b.lead) {
       maxAbs = Math.abs(edge);
       const dom = edge > 0 ? a.lead : b.lead;
       const vic = edge > 0 ? b.lead : a.lead;
-      bigHighlight = `[${pos}] ${dom.name}(${dom.height}cm/展${dom.wingspan}) 身材壓制 ${vic.name}(${vic.height}cm/展${vic.wingspan})`;
+      bigHighlight = `[${pos}] ${dom.name}(${dom.height}cm/展${dom.wingspan}) 錯位壓制 ${vic.name}(${vic.height}cm/展${vic.wingspan})`;
     }
   });
   const capped = clampF(totalEdge, -5.5, 5.5);
@@ -1076,8 +1334,9 @@ function simSingleMatch(teamA, teamB, opts = {}) {
 
   // 高斯常態波動（模擬單場三分手感、背靠背、吹判尺度），讓 82 場強隊約 55~64 勝、弱隊約 17~26 勝
   const homeBonus = opts.homeA ? (teamA.id === 'user' ? 1.8 + G.facilities.arena * 0.6 : 2.2) : 0;
-  let pA = evalA.power + physMatch.totalEdge + homeBonus + (opts.clutchBoostA || 0) + gaussNoise(6.5);
-  let pB = evalB.power + (opts.clutchBoostB || 0) + gaussNoise(6.5);
+  const isHighStakes = !!(opts.isPlayoff || opts.clutchBoostA || opts.clutchBoostB);
+  let pA = evalA.power - (evalB.defAura || 0) + (isHighStakes ? (evalA.clutchAura || 0) : 0) + physMatch.totalEdge + homeBonus + (opts.clutchBoostA || 0) + gaussNoise(6.5);
+  let pB = evalB.power - (evalA.defAura || 0) + (isHighStakes ? (evalB.clutchAura || 0) : 0) + (opts.clutchBoostB || 0) + gaussNoise(6.5);
   if (Math.abs(pA - pB) < 0.05) pA += 0.2;
 
   const winA = pA > pB;
@@ -1136,13 +1395,14 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       const share = (min * effU) / totalWeight;
       const minScale = min / 32;
       const pts = Math.max(0, Math.round(sc * share + pEdge * 1.1 + (p.formMod || 0) * 0.9 + rand(-3, 4)));
-      const threeProp = clampF((p.stats.three - 42) / 100, 0.05, 0.58);
-      const estFga = Math.max(Math.ceil(pts / 2.2), Math.round((pts / (1.02 + (p.stats.fin + p.stats.three - 140) * 0.004)) * 0.92 + rand(-1, 2)));
-      const tpa = Math.min(estFga, Math.max(0, Math.round(estFga * threeProp + rand(-1, 1))));
-      const tpRate = clampF(0.24 + (p.stats.three - 55) * 0.0045 + (Math.random() - 0.5) * 0.14, 0.15, 0.58);
+      const uk = p.unicornKey || '';
+      const threeProp = uk === 'shaq' ? 0 : clampF((p.stats.three - 42) / 100 + (uk === 'curry' ? 0.16 : 0), 0.04, 0.68);
+      const estFga = Math.max(Math.ceil(pts / 2.25), Math.round((pts / (1.02 + (p.stats.fin + p.stats.three - 140) * 0.004 + (uk === 'curry' || uk === 'kd' || uk === 'shaq' ? 0.07 : 0))) * 0.92 + rand(-1, 2)));
+      const tpa = uk === 'shaq' ? 0 : Math.min(estFga, Math.max(0, Math.round(estFga * threeProp + rand(-1, 1))));
+      const tpRate = clampF(0.24 + (p.stats.three - 55) * 0.0045 + (uk === 'curry' ? 0.04 : 0) + (Math.random() - 0.5) * 0.14, 0.15, 0.62);
       const tpm = Math.min(tpa, Math.round(tpa * tpRate));
-      const fta = Math.max(0, Math.round((pts * 0.24) * (0.6 + p.stats.fin / 160) + rand(-1, 2)));
-      const ftRate = clampF(0.62 + (p.stats.mid - 55) * 0.0055, 0.55, 0.94);
+      const fta = Math.max(0, Math.round((pts * 0.24) * (0.6 + p.stats.fin / 160) + (uk === 'shaq' ? rand(3, 5) : 0) + rand(-1, 2)));
+      const ftRate = uk === 'shaq' ? clampF(0.55 + (Math.random() - 0.5) * 0.12, 0.45, 0.66) : uk === 'curry' ? clampF(0.91 + (Math.random() - 0.5) * 0.05, 0.85, 0.97) : clampF(0.62 + (p.stats.mid - 55) * 0.0055, 0.55, 0.94);
       const ftm = Math.min(fta, Math.round(fta * ftRate));
       const remPts = Math.max(0, pts - tpm * 3 - ftm);
       const twoM = Math.min(estFga - tpa, Math.round(remPts / 2));
@@ -1150,10 +1410,10 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       const actualPts = twoM * 2 + tpm * 3 + ftm;
 
       const reb = Math.max(0, Math.round((p.stats.reb / 13.5) * minScale + pEdge * 0.45 + rand(-1, 2)));
-      const optAstMult = optsMap.first === p.id ? 1.18 : optsMap.second === p.id ? 1.08 : 0.95;
+      const optAstMult = (optsMap.first === p.id ? 1.18 : optsMap.second === p.id ? 1.08 : 0.95) * (uk === 'jokic' || uk === 'magic' ? 1.18 : 1.0);
       const ast = Math.max(0, Math.round((p.stats.play / 16.5) * minScale * optAstMult + rand(-1, 2)));
       const stl = Math.max(0, Math.round(((p.stats.steal - 50) / 28) * minScale + (Math.random() < 0.35 ? 1 : 0)));
-      const blk = Math.max(0, Math.round(((p.stats.rimDef - 50) / 26 + ((p.wingspan - 205) / 30)) * minScale * 0.75 + (Math.random() < 0.25 ? 1 : 0)));
+      const blk = Math.max(0, Math.round(((p.stats.rimDef - 50) / 26 + ((p.wingspan - 205) / 30)) * minScale * 0.75 + (uk === 'wemby' || uk === 'hakeem' ? 1 : 0) + (Math.random() < 0.25 ? 1 : 0)));
       const tov = Math.max(0, Math.round((p.usage / 16) * minScale * (1.25 - p.stats.iq / 150) + (Math.random() < 0.3 ? 1 : 0)));
       const pm = Math.round(margin * (min / 48) + pEdge * 0.9 + rand(-4, 4));
 
@@ -1564,6 +1824,18 @@ function runInSeasonProgression() {
         p.ovr = calcOvr(p.stats, p);
         if (isBreakout) p.formMod = Math.max(p.formMod, 2);
 
+        // 動態解鎖新位置：若本季在某非本職/次職位置扛下 >= 30% 上場時間，有機會正式解鎖該次位置！
+        if (Array.isArray(p.secPos) && p.secPos.length < 3) {
+          POSITIONS.forEach(tryPos => {
+            if (!hasPos(p, tryPos) && (tm.rotation?.[p.id]?.[tryPos] || 0) >= 30 && Math.random() < 0.25) {
+              p.secPos.push(tryPos);
+              if (isUser) {
+                addNews('聯盟焦點', `🔓 解鎖新位置！${p.name} 成功轉型為 ${formatPos(p)}`, `長期在 ${tryPos} 位置實戰磨練奏效，未來打該位置不再有客串扣分！`, 'user', p.id);
+              }
+            }
+          });
+        }
+
         if (isUser && (isBreakout || p.ovr > oldOvr)) {
           const statNames = { fin:'終結', mid:'中距離', three:'三分', play:'組織', perDef:'單防', rimDef:'護框', reb:'籃板', steal:'抄截', iq:'球商' };
           const label = [...new Set(boosted)].map(k => statNames[k] || k).join('、');
@@ -1811,6 +2083,7 @@ function playOneSeriesGame(ser, userClutchBoost = 0) {
   const homeA = homeOrder[Math.min(6, gIdx)];
   const r = simSingleMatch(tA, tB, {
     homeA,
+    isPlayoff: true,
     clutchBoostA: tA.id === 'user' ? userClutchBoost : 0,
     clutchBoostB: tB.id === 'user' ? userClutchBoost : 0,
     recordBox: tA.id === 'user' || tB.id === 'user'
@@ -2450,7 +2723,7 @@ function openRosterCutModal() {
       <div class="p-row">
         <div class="ovr-badge" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
         <div style="flex:1;min-width:0">
-          <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${p.pos}</span>${p.isRookie?'<span class="tag green">新秀</span>':''}</div>
+          <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span>${p.isRookie?'<span class="tag green">新秀</span>':''}</div>
           <div style="font-size:10px;color:var(--muted)">${p.age}歲 • ${p.height}cm/展${p.wingspan} • $${p.salary}M(${p.years}年)</div>
         </div>
         <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="cutPlayer('${p.id}', true)">裁員釋出</button>
@@ -2658,7 +2931,7 @@ function showTeamModal(tid) {
           <div class="p-row" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">
             <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}">${p.ovr}</div>
             <div style="flex:1;min-width:0">
-              <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${p.pos}</span><span class="tag gold">${p.arch}</span></div>
+              <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span><span class="tag gold">${p.arch}</span></div>
               <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • $${p.salary}M(${p.years}年)</div>
             </div>
             <div style="text-align:right;font-size:11px">
@@ -2699,7 +2972,7 @@ function showPlayerModal(pid) {
       <div>
         <div style="font-size:17px;font-weight:900">${p.name} <span class="pill gold">OVR ${p.ovr}</span></div>
         <div style="font-size:11px;color:var(--muted)">
-          ${p.pos} • ${p.age}歲 • ${p.arch} • ${p.regionLabel}
+          ${formatPos(p)} • ${p.age}歲 • ${p.arch} • ${p.regionLabel}
           ${ownerTeam ? ` • <span class="clickable" style="color:var(--cyan)" onclick="showTeamModal('${ownerTeam.id}')">${ownerTeam.name}</span>` : ''}
         </div>
       </div>
@@ -2716,12 +2989,18 @@ function showPlayerModal(pid) {
       <span class="tag">${p.devTrait || '標準型'}</span>
       ${p.ovr !== p.seasonStartOvr ? `<span class="tag ${p.ovr>p.seasonStartOvr?'green':'warn'}">本季 OVR ${p.ovr>p.seasonStartOvr?'+':''}${p.ovr-p.seasonStartOvr}</span>` : ''}
       ${p.formMod >= 2 ? `<span class="tag gold">🔥 火熱爆發</span>` : p.formMod <= -2 ? `<span class="tag warn">🧊 手感低潮</span>` : ''}
+      ${p.unicornTag ? `<span class="tag gold" style="background:rgba(168,85,247,0.28);color:#e9d5ff;border:1px solid rgba(192,132,252,0.5)">${p.unicornTag}</span>` : ''}
       ${p.physTrait ? `<span class="tag gold">🧬 ${p.physTrait}</span>` : ''}
       ${p.badge ? `<span class="tag gold">★ ${p.badge}</span>` : ''}
       <span class="tag">球權 ${p.usage}%</span>
       <span class="tag">${p.contractType} $${p.salary}M (${p.years}年)</span>
       ${p.ntc ? `<span class="tag warn">不可交易(NTC)</span>` : ''}
     </div>
+    ${p.unicornDesc ? `
+      <div style="padding:8px 10px;border-radius:10px;background:rgba(168,85,247,0.14);border:1px solid rgba(192,132,252,0.45);margin-bottom:8px;font-size:11px;color:#f3e8ff;line-height:1.45">
+        <strong style="color:#d8b4fe">✨ 歷史傳奇專屬特性：</strong>${p.unicornDesc}
+      </div>
+    ` : ''}
     ${adv.gp > 0 ? `
       <div class="card" style="padding:10px">
         <div class="card-title"><span>本季傳統數據 (${adv.gp}場 • ${adv.mpg.toFixed(1)}分/場)</span><span class="pill">TS% ${adv.tsPct.toFixed(1)}%</span></div>
@@ -2805,14 +3084,14 @@ function renderInitWizard() {
   const avgH = sel.length ? Math.round(sel.reduce((s, p) => s + p.height, 0) / sel.length) : 0;
   const avgWs = sel.length ? Math.round(sel.reduce((s, p) => s + p.wingspan, 0) / sel.length) : 0;
 
-  let filtered = UI.initPool.filter(p => UI.initPosFilter === 'ALL' || p.pos === UI.initPosFilter);
+  let filtered = UI.initPool.filter(p => UI.initPosFilter === 'ALL' || hasPos(p, UI.initPosFilter));
   if (UI.initArchFilter !== 'ALL') filtered = filtered.filter(p => p.arch === UI.initArchFilter);
   filtered.sort((a, b) => UI.initSort==='ovr' ? b.ovr-a.ovr : UI.initSort==='three' ? b.stats.three-a.stats.three : UI.initSort==='pot' ? b.truePot-a.truePot : UI.initSort==='phys' ? (b.height+b.wingspan)-(a.height+a.wingspan) : a.salary-b.salary);
 
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 13.0 創隊 (30隊82場)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 13.3 創隊 (30隊82場)</div>
         <span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>
       </div>
     </div>
@@ -2883,7 +3162,7 @@ function renderInitWizard() {
               <div class="p-row" style="border-color:${picked?'var(--accent)':'var(--border)'}">
                 <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-weight:800;font-size:12px">${p.name} <span class="tag">${p.pos}</span><span class="tag gold">${p.arch}</span></div>
+                  <div style="font-weight:800;font-size:12px">${p.name} <span class="tag">${formatPos(p)}</span>${p.unicornTag ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : `<span class="tag gold">${p.arch}</span>`}</div>
                   <div style="font-size:11px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} ${p.physTrait?`<span style="color:var(--gold)">(${p.physTrait})</span>`:''}</div>
                   <div style="font-size:10px;color:var(--muted)">${p.age}歲 • 潛力:${p.truePot} • 三分:${p.stats.three} 單防:${p.stats.perDef} 護框:${p.stats.rimDef}</div>
                 </div>
@@ -2958,7 +3237,7 @@ function renderOffseasonCard(user) {
             <div class="p-row">
               <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
               <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                <div style="font-size:12px;font-weight:800">預測#${idx+1} ${p.name} (${p.pos}/${p.age}歲)</div>
+                <div style="font-size:12px;font-weight:800">預測#${idx+1} ${p.name} (${formatPos(p)}/${p.age}歲) ${p.unicornTag && p.scouted ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : ''}</div>
                 <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • ${p.regionLabel} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
               </div>
               <button class="btn btn-sec btn-xs" ${p.scouted||G.scoutPoints<=0?'disabled':''} onclick="scoutProspect('${p.id}')">${p.scouted?'已考察':'🔍試訓'}</button>
@@ -2994,7 +3273,7 @@ function renderOffseasonCard(user) {
               <div class="p-row">
                 <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-size:12px;font-weight:800">${p.name} (${p.pos}/${p.age}歲) <span class="tag">${p.regionLabel}</span></div>
+                  <div style="font-size:12px;font-weight:800">${p.name} (${formatPos(p)}/${p.age}歲) <span class="tag">${p.regionLabel}</span></div>
                   <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
                 </div>
                 <button class="btn btn-xs" ${!isUserTurn?'disabled':''} onclick="userDraftPick('${p.id}')">選中</button>
@@ -3008,7 +3287,7 @@ function renderOffseasonCard(user) {
           <div class="p-row">
             <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
             <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-              <div style="font-size:12px;font-weight:800">#${p.draftPickNo} ${p.name} (${p.pos})</div>
+              <div style="font-size:12px;font-weight:800">#${p.draftPickNo} ${p.name} (${formatPos(p)})</div>
               <div style="font-size:10px;color:var(--muted)">${p.height}cm/展${p.wingspan} • 新秀約 $${p.salary}M</div>
             </div>
             <div style="display:flex;gap:4px">
@@ -3063,7 +3342,7 @@ function renderOffseasonCard(user) {
               <div class="p-row">
                 <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-size:12px;font-weight:800">${p.name} (${p.pos}) ${p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}</div>
+                  <div style="font-size:12px;font-weight:800">${p.name} (${formatPos(p)}) ${p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}</div>
                   <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • $${price}M</div>
                 </div>
                 <div style="display:flex;gap:3px">
@@ -3327,7 +3606,7 @@ function renderNewsView() {
 // ===== Render Mid-Season Free Agency Market =====
 function renderInSeasonFaView() {
   const user = getUserTeam(), cap = getCapInfo(user);
-  let pool = (G.faPool || []).filter(p => UI.faPosFilter === 'ALL' || p.pos === UI.faPosFilter);
+  let pool = (G.faPool || []).filter(p => UI.faPosFilter === 'ALL' || hasPos(p, UI.faPosFilter));
   pool.sort((a, b) => UI.faSort==='ovr' ? b.ovr-a.ovr : UI.faSort==='pot' ? b.truePot-a.truePot : UI.faSort==='phys' ? (b.height+b.wingspan)-(a.height+a.wingspan) : a.salary-b.salary);
 
   return `
@@ -3355,7 +3634,7 @@ function renderInSeasonFaView() {
             <div class="p-row">
               <div class="ovr-badge ${p.ovr>=82?'ovr-gold':p.ovr>=75?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
               <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${p.pos}</span> ${p.isBuyout?'<span class="tag gold">買斷老將</span>':p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}</div>
+                <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span> ${p.isBuyout?'<span class="tag gold">買斷老將</span>':p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}</div>
                 <div style="font-size:10px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • ${p.arch}</div>
                 <div style="font-size:10px;color:var(--muted)">${p.age}歲 • 潛力:${p.truePot} • 季中價 $${price}M</div>
               </div>
@@ -3503,7 +3782,7 @@ function render() {
             <label style="font-size:11px;font-weight:700;color:#e2e8f0">${lbl}</label>
             <select onchange="setTeamScoringOption('${slot}', this.value)">
               <option value="">— 未指定 —</option>
-              ${[...nonStashed].sort((a,b)=>b.ovr-a.ovr).map(p => `<option value="${p.id}" ${opts[slot]===p.id?'selected':''}>${p.name} (${p.pos} • OVR ${p.ovr} • ${p.age}歲 • ${p.arch})</option>`).join('')}
+              ${[...nonStashed].sort((a,b)=>b.ovr-a.ovr).map(p => `<option value="${p.id}" ${opts[slot]===p.id?'selected':''}>${p.name} (${formatPos(p)} • OVR ${p.ovr} • ${p.age}歲 • ${p.arch})</option>`).join('')}
             </select>
           </div>
         `).join('')}
@@ -3523,7 +3802,7 @@ function render() {
           <label style="font-size:11px;font-weight:700;color:var(--gold)">🌟 重點栽培上位對象（實戰成長與季中爆發機率大幅提升）</label>
           <select onchange="setGroomPlayer(this.value)">
             <option value="">— 未指定重點栽培對象 —</option>
-            ${[...nonStashed].sort((a,b)=>a.age-b.age || b.truePot-a.truePot).map(p => `<option value="${p.id}" ${user.groomId===p.id?'selected':''}>${p.name} (${p.pos} • ${p.age}歲 • OVR ${p.ovr} / 潛力 ${p.truePot} • ${p.devTrait})</option>`).join('')}
+            ${[...nonStashed].sort((a,b)=>a.age-b.age || b.truePot-a.truePot).map(p => `<option value="${p.id}" ${user.groomId===p.id?'selected':''}>${p.name} (${formatPos(p)} • ${p.age}歲 • OVR ${p.ovr} / 潛力 ${p.truePot} • ${p.devTrait})</option>`).join('')}
           </select>
         </div>
       </div>
@@ -3557,7 +3836,7 @@ function render() {
             <div class="p-row" style="padding:7px 9px" onclick="showPlayerModal('${p.id}')">
               <div style="flex:1;min-width:0">
                 <div style="font-size:12px;font-weight:800">
-                  ${p.name} <span class="tag">${p.pos}</span>
+                  ${p.name} <span class="tag">${formatPos(p)}</span>
                   ${opts.first===p.id?'<span class="tag gold">核心1</span>':opts.second===p.id?'<span class="tag">核心2</span>':opts.third===p.id?'<span class="tag">核心3</span>':''}
                   ${user.groomId===p.id?'<span class="tag green">🌟栽培</span>':''}
                 </div>
@@ -3606,18 +3885,36 @@ function render() {
               `;
             }).join('')}
           </div>
-          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
-            正在分配 <strong style="color:var(--accent)">${UI.rotPos}</strong>（已配 <strong>${curPosSum}%</strong>，剩餘 <strong>${100-curPosSum}%</strong>）
+          <div class="grid-2" style="margin-bottom:8px;align-items:center">
+            <div style="font-size:11px;color:var(--muted)">
+              分配 <strong style="color:var(--accent)">${UI.rotPos}</strong>：已配 <strong>${curPosSum}%</strong> / 剩 <strong>${100-curPosSum}%</strong>
+            </div>
+            <select style="padding:5px 8px;font-size:11px" onchange="UI.rotSort=this.value;render()">
+              <option value="fit" ${UI.rotSort==='fit'?'selected':''}>🎯 位置適配優先</option>
+              <option value="ovr" ${UI.rotSort==='ovr'?'selected':''}>⭐ 總評高 → 低</option>
+              <option value="pct" ${UI.rotSort==='pct'?'selected':''}>⏱️ 本位置比例高 → 低</option>
+              <option value="fresh" ${UI.rotSort==='fresh'?'selected':''}>🔋 低負荷／剩餘體力</option>
+              <option value="phys" ${UI.rotSort==='phys'?'selected':''}>🧬 身高／臂展高 → 低</option>
+            </select>
           </div>
-          ${activeRoster.sort((a,b) => (user.rotation[b.id]?.[UI.rotPos]||0) - (user.rotation[a.id]?.[UI.rotPos]||0) || b.ovr - a.ovr).map(p => {
-            const pctPos = user.rotation[p.id]?.[UI.rotPos] || 0, totalPct = getPlayerRotSum(user, p.id), fitPen = getPosFitPenalty(p.pos, UI.rotPos);
+          ${[...activeRoster].sort((a, b) => {
+            const pA = user.rotation[a.id]?.[UI.rotPos] || 0, pB = user.rotation[b.id]?.[UI.rotPos] || 0;
+            const fA = getPosFitMeta(a, UI.rotPos).tier, fB = getPosFitMeta(b, UI.rotPos).tier;
+            if (UI.rotSort === 'fit') return (fA - fB) || (pB - pA) || (b.ovr - a.ovr);
+            if (UI.rotSort === 'ovr') return (b.ovr - a.ovr) || (fA - fB);
+            if (UI.rotSort === 'pct') return (pB - pA) || (fA - fB) || (b.ovr - a.ovr);
+            if (UI.rotSort === 'fresh') return (getPlayerRotSum(user, a.id) - getPlayerRotSum(user, b.id)) || (fA - fB) || (b.ovr - a.ovr);
+            if (UI.rotSort === 'phys') return ((b.height + b.wingspan) - (a.height + a.wingspan)) || (b.ovr - a.ovr);
+            return (fA - fB) || (b.ovr - a.ovr);
+          }).map(p => {
+            const pctPos = user.rotation[p.id]?.[UI.rotPos] || 0, totalPct = getPlayerRotSum(user, p.id), fit = getPosFitMeta(p, UI.rotPos);
             const otherStr = POSITIONS.filter(x => x !== UI.rotPos && (user.rotation[p.id]?.[x]||0) > 0).map(x => `${x}:${user.rotation[p.id][x]}%`).join(' ');
             return `
               <div class="p-row" style="border-color:${pctPos>0?'var(--accent)':'var(--border)'}">
                 <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0">
-                  <div style="font-size:12px;font-weight:800"><span class="clickable" onclick="showPlayerModal('${p.id}')">${p.name}</span> <span class="tag">${p.pos}</span> ${fitPen>0?`<span class="tag warn">客串-${fitPen}</span>`:`<span class="tag green">本職</span>`}</div>
-                  <div style="font-size:10px;color:var(--muted)">總上場 <strong>${totalPct}%</strong> (${(totalPct*0.48).toFixed(1)}分) ${totalPct>85?'<span style="color:var(--red)">過勞!</span>':''} ${otherStr?`• ${otherStr}`:''}</div>
+                  <div style="font-size:12px;font-weight:800"><span class="clickable" onclick="showPlayerModal('${p.id}')">${p.name}</span> <span class="tag">${formatPos(p)}</span> <span class="tag ${fit.cls}">${fit.label}</span></div>
+                  <div style="font-size:10px;color:var(--muted)">${p.height}cm/展${p.wingspan} • 總上場 <strong>${totalPct}%</strong> (${(totalPct*0.48).toFixed(1)}分) ${totalPct>85?'<span style="color:var(--red)">過勞!</span>':''} ${otherStr?`• ${otherStr}`:''}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:3px">
                   <button class="btn btn-sec btn-xs" ${pctPos<=0?'disabled':''} onclick="adjustRot('${p.id}','${UI.rotPos}',-10)">-10</button>
@@ -3639,7 +3936,7 @@ function render() {
               <div class="p-row">
                 <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${p.pos}</span> ${p.stashed?'<span class="tag">海外放養</span>':''} ${p.gleague?'<span class="tag">發展聯盟</span>':''}</div>
+                  <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span> ${p.stashed?'<span class="tag">海外放養</span>':''} ${p.gleague?'<span class="tag">發展聯盟</span>':''}</div>
                   <div style="font-size:10px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • 上場${totPct}% • $${p.salary}M(${p.years}年)</div>
                   <div style="font-size:10px;color:var(--muted)">${adv.gp ? `${adv.ppg.toFixed(1)}分 ${adv.rpg.toFixed(1)}板 ${adv.apg.toFixed(1)}助 • PER ${adv.per.toFixed(1)} • EPM ${adv.epm>=0?'+':''}${adv.epm.toFixed(1)}` : `疲勞:${p.fatigue}% ${p.injury>0?'• 傷停'+p.injury+'場':''}`}</div>
                 </div>
@@ -3731,7 +4028,7 @@ function render() {
                 return `
                   <div onclick="UI.tradeMyIds.includes('${p.id}')?UI.tradeMyIds=UI.tradeMyIds.filter(x=>x!=='${p.id}'):UI.tradeMyIds.push('${p.id}');render()" style="padding:6px;border-radius:8px;border:1px solid ${sel?'var(--accent)':'var(--border)'};background:${sel?'var(--accent-soft)':'rgba(15,23,42,0.7)'};margin-bottom:5px;font-size:11px;cursor:pointer">
                     <div style="display:flex;justify-content:space-between;align-items:center"><strong>${p.name} (${p.ovr})</strong><button class="btn btn-sec btn-xs" style="padding:1px 5px" onclick="event.stopPropagation();showPlayerModal('${p.id}')">🔍</button></div>
-                    <div style="font-size:10px;color:var(--muted)">${p.pos} ${p.height}cm • $${p.salary}M</div>
+                    <div style="font-size:10px;color:var(--muted)">${formatPos(p)} ${p.height}cm • $${p.salary}M</div>
                     <div style="font-size:10px;color:var(--cyan)">估:${calcTradeValue(p)} ${adv.gp?`• ${adv.ppg.toFixed(1)}分`:''}</div>
                   </div>
                 `;
@@ -3744,7 +4041,7 @@ function render() {
                 return `
                   <div onclick="UI.tradeAiIds.includes('${p.id}')?UI.tradeAiIds=UI.tradeAiIds.filter(x=>x!=='${p.id}'):UI.tradeAiIds.push('${p.id}');render()" style="padding:6px;border-radius:8px;border:1px solid ${sel?'var(--cyan)':'var(--border)'};background:${sel?'rgba(56,189,248,0.16)':'rgba(15,23,42,0.7)'};margin-bottom:5px;font-size:11px;cursor:pointer">
                     <div style="display:flex;justify-content:space-between;align-items:center"><strong>${p.name} (${p.ovr})</strong><button class="btn btn-sec btn-xs" style="padding:1px 5px" onclick="event.stopPropagation();showPlayerModal('${p.id}')">🔍</button></div>
-                    <div style="font-size:10px;color:var(--muted)">${p.pos} ${p.height}cm • $${p.salary}M</div>
+                    <div style="font-size:10px;color:var(--muted)">${formatPos(p)} ${p.height}cm • $${p.salary}M</div>
                     <div style="font-size:10px;color:var(--gold)">估:${calcTradeValue(p)} ${adv.gp?`• ${adv.ppg.toFixed(1)}分`:''}</div>
                   </div>
                 `;
@@ -3852,7 +4149,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 13.0！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 13.3！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -3883,7 +4180,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 13.0 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 13.3 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }

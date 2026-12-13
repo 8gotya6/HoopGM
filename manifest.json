@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 13.0 籃球經理人",
+  "name": "HoopGM 13.3 籃球經理人",
   "short_name": "HoopGM",
-  "description": "2K王朝典藏版：提前續約、交易截止日信箱、逐輪互動季後賽、年度榮譽殿堂與30隊82場完整聯賽",
+  "description": "九大NBA歷史傳奇專屬特性、真實體測權衡、多位置全能與30隊82場完整聯賽",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
