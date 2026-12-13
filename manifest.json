@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 14.4 籃球經理人",
+  "name": "HoopGM 14.5 籃球經理人",
   "short_name": "HoopGM",
-  "description": "720人完整聯盟生態、30隊×15輪S型夢幻選秀、年度退休與名人堂新陳代謝系統",
+  "description": "PER與低時間數據無偏校正、MVP/新秀榜修復、720人完整聯盟生態與退休代謝版",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

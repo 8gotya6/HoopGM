@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 14.4 籃球經理人 (720人完整生態與退休代謝版)</title>
+  <title>HoopGM 14.5 籃球經理人 (PER校正與MVP榜修復版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -727,20 +727,29 @@ function calcPlayerAdvanced(p) {
   const stl36 = s.stl * f36, blk36 = s.blk * f36, tov36 = s.tov * f36;
   const fgm36 = s.fgm * f36, fga36 = s.fga * f36, ftm36 = s.ftm * f36, fta36 = s.fta * f36;
 
+  // 小樣本貝氏收斂權重：避免僅打 2~6 分鐘的邊緣球員因 Per-36 放大出現 PER 30+ 離群值
+  const minRel = min / (min + 36);
+  const mpgRel = clampF((mpg + 2) / 14, 0.28, 1.0);
+  const sampleW = minRel * mpgRel;
+  const priorPer = clampF(10.5 + (p.ovr - 65) * 0.28, 8.5, 16.5);
+
   const rawPer = (pts36 + 0.42 * fgm36 - 0.72 * fga36 - 0.35 * (fta36 - ftm36) + 0.48 * reb36 + 0.72 * ast36 + 1.05 * stl36 + 0.85 * blk36 - 0.95 * tov36);
-  const per = clampF(rawPer * 0.78 + 4.2, 4.0, 36.5);
+  const unregPer = clampF(rawPer * 0.78 + 4.2, 3.0, 36.5);
+  const per = clampF(priorPer + (unregPer - priorPer) * sampleW, 4.0, 36.5);
   const usg = clampF(((fga36 + 0.44 * fta36 + tov36) / 1.08), 9.0, 39.5);
 
   const tsDiff = (tsPct - 56.0) / 100;
-  const oEpm = clampF((pts36 - 15.5) * 0.14 + tsDiff * 24.0 + (ast36 - 3.5) * 0.24 - (tov36 - 2.0) * 0.32 + (p.stats.three - 72) * 0.025, -4.5, 8.2);
+  const rawOEpm = clampF((pts36 - 15.5) * 0.14 + tsDiff * 24.0 + (ast36 - 3.5) * 0.24 - (tov36 - 2.0) * 0.32 + (p.stats.three - 72) * 0.025, -4.5, 8.2);
   const defSkill = (p.stats.perDef + p.stats.rimDef) / 2 - 72;
   const physLen = ((p.wingspan || 208) - (POS_PHYS_BASE[p.pos]?.wsBase || 208)) * 0.04;
-  const dEpm = clampF((stl36 - 1.0) * 0.65 + (blk36 - 0.7) * 0.58 + (reb36 - 5.5) * 0.08 + defSkill * 0.06 + physLen + (s.defImp / gp) * 0.18, -3.8, 5.2);
+  const rawDEpm = clampF((stl36 - 1.0) * 0.65 + (blk36 - 0.7) * 0.58 + (reb36 - 5.5) * 0.08 + defSkill * 0.06 + physLen + (s.defImp / gp) * 0.18, -3.8, 5.2);
+  const oEpm = clampF(rawOEpm * sampleW, -4.5, 8.2);
+  const dEpm = clampF(rawDEpm * sampleW, -3.8, 5.2);
   const epm = oEpm + dEpm;
 
-  const oLebron = clampF(oEpm * 0.82 + (pmPg * 0.08) + ((p.stats.iq - 72) * 0.02), -4.0, 7.5);
+  const oLebron = clampF(oEpm * 0.82 + (pmPg * 0.08 * mpgRel) + ((p.stats.iq - 72) * 0.02 * sampleW), -4.0, 7.5);
   const bigFactor = (p.pos === 'C' || p.pos === 'PF') ? 1.15 : 0.92;
-  const dLebron = clampF((dEpm * 0.78 * bigFactor) + (pmPg * 0.06), -3.5, 4.8);
+  const dLebron = clampF((dEpm * 0.78 * bigFactor) + (pmPg * 0.06 * mpgRel), -3.5, 4.8);
   const lebron = oLebron + dLebron;
 
   return { gp, mpg, ppg, rpg, apg, spg, bpg, tpg, fgPct, tpPct, ftPct, tsPct, usg, per, oEpm, dEpm, epm, oLebron, dLebron, lebron, pmPg };
@@ -1760,6 +1769,19 @@ function calcMatchupPhysEdge(evalA, evalB) {
   return { totalEdge: Math.round(capped * 10) / 10, bigHighlight, posEdgesA };
 }
 
+function sampleStatCount(expected, spread = 0.42) {
+  if (!Number.isFinite(expected) || expected <= 0) return 0;
+  if (expected < 1.6) {
+    let c = Math.floor(expected);
+    if (Math.random() < (expected - c)) c++;
+    if (Math.random() < expected * 0.10) c++;
+    else if (c > 0 && Math.random() < 0.10) c--;
+    return Math.max(0, c);
+  }
+  const noise = (Math.random() + Math.random() - 1) * Math.max(1, expected * spread);
+  return Math.max(0, Math.round(expected + noise));
+}
+
 function simSingleMatch(teamA, teamB, opts = {}) {
   ensureTeamIntegrity(teamA);
   ensureTeamIntegrity(teamB);
@@ -1829,14 +1851,18 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       const effU = getEffUsage(p);
       const share = (min * effU) / totalWeight;
       const minScale = min / 32;
-      const pts = Math.max(0, Math.round(sc * share + pEdge * 1.1 + (p.formMod || 0) * 0.9 + rand(-3, 4)));
+      const ptsExp = Math.max(0, sc * share + (pEdge * 1.1 + (p.formMod || 0) * 0.9) * Math.min(1.2, minScale));
+      const pts = sampleStatCount(ptsExp, 0.36);
       const uk = p.unicornKey || '';
       const threeProp = uk === 'shaq' ? 0 : clampF((p.stats.three - 42) / 100 + (uk === 'curry' ? 0.16 : 0), 0.04, 0.68);
-      const estFga = Math.max(Math.ceil(pts / 2.25), Math.round((pts / (1.02 + (p.stats.fin + p.stats.three - 140) * 0.004 + (uk === 'curry' || uk === 'kd' || uk === 'shaq' ? 0.07 : 0))) * 0.92 + rand(-1, 2)));
-      const tpa = uk === 'shaq' ? 0 : Math.min(estFga, Math.max(0, Math.round(estFga * threeProp + rand(-1, 1))));
+      const effDiv = 1.02 + (p.stats.fin + p.stats.three - 140) * 0.004 + (uk === 'curry' || uk === 'kd' || uk === 'shaq' ? 0.07 : 0);
+      const fgaExp = pts > 0 ? (pts / effDiv) * 0.92 : (minScale * 2.2);
+      const estFga = Math.max(Math.ceil(pts / 2.25), sampleStatCount(fgaExp, 0.28));
+      const tpa = uk === 'shaq' ? 0 : Math.min(estFga, sampleStatCount(estFga * threeProp, 0.35));
       const tpRate = clampF(0.24 + (p.stats.three - 55) * 0.0045 + (uk === 'curry' ? 0.04 : 0) + (Math.random() - 0.5) * 0.14, 0.15, 0.62);
       const tpm = Math.min(tpa, Math.round(tpa * tpRate));
-      const fta = Math.max(0, Math.round((pts * 0.24) * (0.6 + p.stats.fin / 160) + (uk === 'shaq' ? rand(3, 5) : 0) + rand(-1, 2)));
+      const ftaExp = (pts * 0.24) * (0.6 + p.stats.fin / 160) + (uk === 'shaq' ? 4.0 * minScale : 0);
+      const fta = sampleStatCount(ftaExp, 0.45);
       const ftRate = uk === 'shaq' ? clampF(0.55 + (Math.random() - 0.5) * 0.12, 0.45, 0.66) : uk === 'curry' ? clampF(0.91 + (Math.random() - 0.5) * 0.05, 0.85, 0.97) : clampF(0.62 + (p.stats.mid - 55) * 0.0055, 0.55, 0.94);
       const ftm = Math.min(fta, Math.round(fta * ftRate));
       const remPts = Math.max(0, pts - tpm * 3 - ftm);
@@ -1844,13 +1870,19 @@ function simSingleMatch(teamA, teamB, opts = {}) {
       const fgm = Math.min(estFga, twoM + tpm);
       const actualPts = twoM * 2 + tpm * 3 + ftm;
 
-      const reb = Math.max(0, Math.round((p.stats.reb / 13.5) * minScale + pEdge * 0.45 + rand(-1, 2)));
+      const rebExp = Math.max(0.05, (p.stats.reb / 13.5 + pEdge * 0.45) * minScale);
+      const reb = sampleStatCount(rebExp, 0.42);
       const optAstMult = (optsMap.first === p.id ? 1.18 : optsMap.second === p.id ? 1.08 : 0.95) * (uk === 'jokic' || uk === 'magic' ? 1.18 : 1.0);
-      const ast = Math.max(0, Math.round((p.stats.play / 16.5) * minScale * optAstMult + rand(-1, 2)));
-      const stl = Math.max(0, Math.round(((p.stats.steal - 50) / 28) * minScale + (Math.random() < 0.35 ? 1 : 0)));
-      const blk = Math.max(0, Math.round(((p.stats.rimDef - 50) / 26 + ((p.wingspan - 205) / 30)) * minScale * 0.75 + (uk === 'wemby' || uk === 'hakeem' ? 1 : 0) + (Math.random() < 0.25 ? 1 : 0)));
-      const tov = Math.max(0, Math.round((p.usage / 16) * minScale * (1.25 - p.stats.iq / 150) + (Math.random() < 0.3 ? 1 : 0)));
-      const pm = Math.round(margin * (min / 48) + pEdge * 0.9 + rand(-4, 4));
+      const astExp = Math.max(0.05, (p.stats.play / 16.5) * minScale * optAstMult);
+      const ast = sampleStatCount(astExp, 0.45);
+      const stlExp = Math.max(0.02, ((p.stats.steal - 44) / 26) * minScale);
+      const stl = sampleStatCount(stlExp, 0.6);
+      const blkExp = Math.max(0.01, (((p.stats.rimDef - 46) / 26 + Math.max(0, (p.wingspan - 202) / 34)) * 0.75 + (uk === 'wemby' || uk === 'hakeem' ? 1.1 : 0)) * minScale);
+      const blk = sampleStatCount(blkExp, 0.6);
+      const tovExp = Math.max(0.03, (p.usage / 15.5) * minScale * (1.28 - p.stats.iq / 150));
+      const tov = sampleStatCount(tovExp, 0.5);
+      const pmNoise = Math.round((Math.random() + Math.random() - 1) * 4 * Math.sqrt(Math.max(0.1, minScale)));
+      const pm = Math.round(margin * (min / 48) + pEdge * 0.9 * Math.min(1.2, minScale) + pmNoise);
 
       const s = p.seasonStats;
       s.gp += 1; s.min += min; s.pts += actualPts; s.reb += reb; s.ast += ast;
@@ -4197,7 +4229,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.4 創隊 (雙模式)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.5 創隊 (雙模式)</div>
         ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
@@ -5030,7 +5062,7 @@ function render() {
     bodyHtml = `
       <div class="subtabs">
         <button class="subtab ${UI.homeSub==='main'?'active':''}" onclick="UI.homeSub='main';render()">🏟️ 賽況</button>
-        <button class="subtab ${UI.homeSub==='ladder'?'active':''}" onclick="UI.homeSub='ladder';UI.ladderTier=user.tier;render()">🏅 MVP/新秀榜</button>
+        <button class="subtab ${UI.homeSub==='ladder'?'active':''}" onclick="UI.homeSub='ladder';UI.ladderTier=getUserTeam().tier;render()">🏅 MVP/新秀榜</button>
         <button class="subtab ${UI.homeSub==='stats'?'active':''}" onclick="UI.homeSub='stats';render()">🏆 各項排行</button>
         <button class="subtab ${UI.homeSub==='news'?'active':''}" onclick="UI.homeSub='news';render()">📰 新聞 (${(G.news||[]).length})</button>
       </div>
@@ -5569,7 +5601,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.4！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.5！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -5600,7 +5632,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 14.4 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 14.5 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
