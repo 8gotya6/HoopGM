@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 14.7 籃球經理人 (單項能力潛力上限與微光探索版)</title>
+  <title>HoopGM 14.8 籃球經理人 (傷兵通報、單場進階與視覺化圖表版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -363,6 +363,7 @@ let UI = {
   statsTeamId: 'user',
   statsTeamSort: 'ovr',
   statsTeamMode: 'trad', // trad (傳統數據), adv (進階與交易價值)
+  boxMode: 'trad', // trad (傳統Box), adv (單場進階數據)
   newsCat: '全部',
   rosterSub: 'plan', // plan, rot, list
   rotPos: 'PG',
@@ -1929,8 +1930,11 @@ function createMatchSession(teamA, teamB, opts = {}) {
   const entriesB = buildTeamMatchEntries(teamB, 1, physMatch);
   const recordDetail = !!(opts.recordBox || teamA.id === 'user' || teamB.id === 'user');
 
+  const dnpInjA = teamA.roster.filter(p => !p.stashed && p.injury > 0).map(p => ({ id: p.id, name: p.name, pos: p.pos, ovr: p.ovr, injury: p.injury }));
+  const dnpInjB = teamB.roster.filter(p => !p.stashed && p.injury > 0).map(p => ({ id: p.id, name: p.name, pos: p.pos, ovr: p.ovr, injury: p.injury }));
   return {
     teamA, teamB, opts,
+    dnpInjA, dnpInjB,
     evalA, evalB, physMatch,
     basePowA, basePowB,
     clutchBonusA: 0, clutchBonusB: 0,
@@ -2171,7 +2175,7 @@ function finalizeMatchSession(sess) {
       p.career.gp += 1; p.career.pts += b.pts; p.career.reb += b.reb; p.career.ast += b.ast;
 
       teamReb += b.reb; teamAst += b.ast; teamTpm += b.tpm; teamTpa += b.tpa;
-      if (recordDetail) boxArr.push({ id: b.id, name: b.name, pos: b.pos, min: b.min, pts: b.pts, reb: b.reb, ast: b.ast, stl: b.stl, blk: b.blk, fgm: b.fgm, fga: b.fga, tpm: b.tpm, tpa: b.tpa, pm: b.pm });
+      if (recordDetail) boxArr.push({ id: b.id, name: b.name, pos: b.pos, min: b.min, pts: b.pts, reb: b.reb, ast: b.ast, stl: b.stl, blk: b.blk, tov: b.tov, fgm: b.fgm, fga: b.fga, tpm: b.tpm, tpa: b.tpa, ftm: b.ftm, fta: b.fta, pm: b.pm });
 
       if (tm.id === 'user') {
         const fatAdd = Math.round(e.pct * 0.08) - G.staff.medical + (e.pct > 85 ? 5 : 0) + otCount * 3;
@@ -2217,6 +2221,7 @@ function finalizeMatchSession(sess) {
     pbp: sess.pbp.slice(-18),
     abbrA: teamA.abbr, abbrB: teamB.abbr,
     colorA: teamA.color, colorB: teamB.color,
+    dnpInjA: sess.dnpInjA || [], dnpInjB: sess.dnpInjB || [],
     physEdge: physMatch.totalEdge, physNote: physMatch.bigHighlight,
     boxA, boxB
   };
@@ -2668,6 +2673,7 @@ function finishRound(opp, clutchBoost, shouldRender = true, precomputedRes = nul
     timesTied: res.timesTied, leadChanges: res.leadChanges,
     longestRun: res.longestRun, longestRunTeam: res.longestRunTeam,
     pbp: res.pbp,
+    dnpInjA: res.dnpInjA || [], dnpInjB: res.dnpInjB || [],
     physEdge: res.physEdge, physNote: res.physNote, boxA: res.boxA, boxB: res.boxB
   };
   G.lastBox = logEntry;
@@ -2792,27 +2798,170 @@ function renderLeadTrackerSvg(g) {
   `;
 }
 
+function calcBoxTeamSummary(rows, score) {
+  const tot = { min: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0 };
+  (rows || []).forEach(r => {
+    tot.min += r.min || 0; tot.pts += r.pts || 0; tot.reb += r.reb || 0; tot.ast += r.ast || 0;
+    tot.stl += r.stl || 0; tot.blk += r.blk || 0; tot.tov += r.tov || 0;
+    tot.fgm += r.fgm || 0; tot.fga += r.fga || 0; tot.tpm += r.tpm || 0; tot.tpa += r.tpa || 0;
+    tot.ftm += r.ftm || 0; tot.fta += r.fta || 0;
+  });
+  const pts = score || tot.pts;
+  const fgPct = tot.fga > 0 ? (tot.fgm / tot.fga) * 100 : 0;
+  const tpPct = tot.tpa > 0 ? (tot.tpm / tot.tpa) * 100 : 0;
+  const ftPct = tot.fta > 0 ? (tot.ftm / tot.fta) * 100 : 0;
+  const efg = tot.fga > 0 ? ((tot.fgm + 0.5 * tot.tpm) / tot.fga) * 100 : 0;
+  const tsa = tot.fga + 0.44 * tot.fta;
+  const ts = tsa > 0 ? (pts / (2 * tsa)) * 100 : 0;
+  const poss = Math.max(1, tot.fga + 0.44 * tot.fta + tot.tov);
+  const ortg = (pts / poss) * 100;
+  const tovPct = (tot.tov / poss) * 100;
+  const astPct = tot.fgm > 0 ? (tot.ast / tot.fgm) * 100 : 0;
+  const twoPts = Math.max(0, (tot.fgm - tot.tpm) * 2);
+  const threePts = tot.tpm * 3;
+  const ftPts = tot.ftm;
+  return { ...tot, pts, fgPct, tpPct, ftPct, efg, ts, poss, ortg, tovPct, astPct, twoPts, threePts, ftPts };
+}
+
+function renderGameChartsHtml(g, sumA, sumB) {
+  const colA = g.colorA || '#f97316';
+  const colB = (g.colorB && g.colorB !== colA) ? g.colorB : '#38bdf8';
+  const metrics = [
+    ['進攻效率 ORTG', sumA.ortg, sumB.ortg, v => v.toFixed(1), false],
+    ['有效命中 eFG%', sumA.efg, sumB.efg, v => v.toFixed(1) + '%', false],
+    ['真實命中 TS%', sumA.ts, sumB.ts, v => v.toFixed(1) + '%', false],
+    ['助攻率 AST%', sumA.astPct, sumB.astPct, v => v.toFixed(1) + '%', false],
+    ['團隊籃板 REB', sumA.reb, sumB.reb, v => String(v), false],
+    ['失誤率 TOV%', sumA.tovPct, sumB.tovPct, v => v.toFixed(1) + '%', true]
+  ];
+
+  const renderSplitBar = (abbr, s) => {
+    const totP = Math.max(1, s.twoPts + s.threePts + s.ftPts);
+    const p2 = (s.twoPts / totP) * 100, p3 = (s.threePts / totP) * 100, p1 = (s.ftPts / totP) * 100;
+    return `
+      <div style="margin-bottom:6px">
+        <div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px">
+          <strong>${abbr}</strong>
+          <span style="color:var(--muted)">兩分 ${s.twoPts} • 三分 ${s.threePts} • 罰球 ${s.ftPts}</span>
+        </div>
+        <div style="display:flex;height:8px;border-radius:999px;overflow:hidden;background:#0f172a">
+          <div style="width:${p2.toFixed(1)}%;background:#38bdf8" title="兩分"></div>
+          <div style="width:${p3.toFixed(1)}%;background:#fbbf24" title="三分"></div>
+          <div style="width:${p1.toFixed(1)}%;background:#34d399" title="罰球"></div>
+        </div>
+      </div>
+    `;
+  };
+
+  return `
+    <div style="background:rgba(15,23,42,0.82);border:1px solid var(--border);border-radius:11px;padding:10px;margin-bottom:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong style="font-size:12px;color:var(--gold)">📊 單場四要素與進階效率對比</strong>
+        <span style="font-size:10px;color:var(--muted)">Pace ~${Math.round((sumA.poss + sumB.poss) / 2)} 回合</span>
+      </div>
+      ${metrics.map(([lbl, vA, vB, fmt, lowerBetter]) => {
+        const sumV = Math.max(0.1, vA + vB);
+        const wA = clampF((vA / sumV) * 100, 10, 90);
+        const aWin = lowerBetter ? vA < vB : vA > vB;
+        const bWin = lowerBetter ? vB < vA : vB > vA;
+        return `
+          <div style="margin-bottom:6px">
+            <div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px">
+              <strong style="color:${aWin?'var(--gold)':'#e2e8f0'}">${fmt(vA)}</strong>
+              <span style="color:var(--muted)">${lbl}</span>
+              <strong style="color:${bWin?'var(--gold)':'#e2e8f0'}">${fmt(vB)}</strong>
+            </div>
+            <div style="display:flex;height:6px;border-radius:999px;overflow:hidden;background:#0f172a;gap:2px">
+              <div style="width:${wA.toFixed(1)}%;background:${colA};opacity:${aWin?1:0.55}"></div>
+              <div style="flex:1;background:${colB};opacity:${bWin?1:0.55}"></div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+      <div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.14)">
+        <div style="font-size:10px;font-weight:800;color:var(--cyan);margin-bottom:5px">🎯 得分結構組成（<span style="color:#38bdf8">■兩分</span> <span style="color:#fbbf24">■三分</span> <span style="color:#34d399">■罰球</span>）</div>
+        ${renderSplitBar(g.abbrA || '我方', sumA)}
+        ${renderSplitBar(g.abbrB || '對手', sumB)}
+      </div>
+    </div>
+  `;
+}
+
 function showBoxScoreModal(logId) {
   const g = G.gameLogs.find(x => x.id === logId) || G.lastBox;
   if (!g) return;
   const qA = g.qScoresA || [], qB = g.qScoresB || [];
   const hasQ = qA.length >= 4 && qB.length >= 4;
   const qHeaders = qA.map((_, i) => i < 4 ? `Q${i+1}` : `OT${i-3}`);
+  const sumA = calcBoxTeamSummary(g.boxA, g.scoreA);
+  const sumB = calcBoxTeamSummary(g.boxB, g.scoreB);
+  const isAdv = UI.boxMode === 'adv';
 
-  const renderTbl = (title, rows) => `
+  const renderTradTbl = (title, rows, sum, dnpList) => `
     <div style="font-size:12px;font-weight:800;margin:8px 0 4px;color:var(--cyan)">${title}</div>
     <div class="tbl-wrap"><table>
-      <tr><th>球員</th><th>分</th><th>籃</th><th>助</th><th>抄</th><th>阻</th><th>投籃</th><th>+/-</th></tr>
-      ${rows.map(r => `
+      <tr><th>球員</th><th>分</th><th>籃</th><th>助</th><th>抄</th><th>阻</th><th>失</th><th>投籃</th><th>三分</th><th>罰球</th><th>+/-</th></tr>
+      ${(rows||[]).map(r => `
         <tr>
           <td class="clickable" onclick="showPlayerModal('${r.id}')">${r.name} <span style="color:var(--muted)">(${r.pos}/${r.min}m)</span></td>
-          <td><strong>${r.pts}</strong></td><td>${r.reb}</td><td>${r.ast}</td><td>${r.stl}</td><td>${r.blk}</td>
-          <td>${r.fgm}/${r.fga}</td>
+          <td><strong>${r.pts}</strong></td><td>${r.reb}</td><td>${r.ast}</td><td>${r.stl}</td><td>${r.blk}</td><td>${r.tov??0}</td>
+          <td>${r.fgm}/${r.fga}</td><td>${r.tpm??0}/${r.tpa??0}</td><td>${r.ftm??0}/${r.fta??0}</td>
           <td style="color:${r.pm>=0?'var(--green)':'var(--red)'}">${r.pm>=0?'+':''}${r.pm}</td>
         </tr>
       `).join('')}
+      <tr style="background:rgba(251,191,36,0.12);font-weight:900;border-top:2px solid var(--border)">
+        <td style="color:var(--gold)">球隊合計</td>
+        <td style="color:var(--gold)">${sum.pts}</td><td>${sum.reb}</td><td>${sum.ast}</td><td>${sum.stl}</td><td>${sum.blk}</td><td>${sum.tov}</td>
+        <td>${sum.fgm}/${sum.fga} <span style="font-size:9px;color:var(--muted)">(${sum.fgPct.toFixed(0)}%)</span></td>
+        <td>${sum.tpm}/${sum.tpa} <span style="font-size:9px;color:var(--muted)">(${sum.tpPct.toFixed(0)}%)</span></td>
+        <td>${sum.ftm}/${sum.fta}</td>
+        <td>—</td>
+      </tr>
+    </table></div>
+    ${dnpList && dnpList.length ? `<div style="font-size:10px;color:var(--red);margin-top:4px">🏥 傷兵缺陣 (DNP)：${dnpList.map(d => `<span class="clickable" onclick="showPlayerModal('${d.id}')">${d.name}(${d.pos}/缺${d.injury}場)</span>`).join('、')}</div>` : ''}
+  `;
+
+  const renderAdvTbl = (title, rows, sum) => `
+    <div style="font-size:12px;font-weight:800;margin:8px 0 4px;color:var(--gold)">${title} — 單場進階效率</div>
+    <div class="tbl-wrap"><table>
+      <tr><th>球員</th><th>時</th><th>分</th><th>GmSc</th><th>TS%</th><th>eFG%</th><th>USG%</th><th>失</th><th>+/-</th></tr>
+      ${(rows||[]).map(r => {
+        const fga = r.fga || 0, fgm = r.fgm || 0, tpm = r.tpm || 0, fta = r.fta || 0, ftm = r.ftm || 0, tov = r.tov || 0;
+        const efg = fga > 0 ? ((fgm + 0.5 * tpm) / fga) * 100 : 0;
+        const tsa = fga + 0.44 * fta;
+        const ts = tsa > 0 ? (r.pts / (2 * tsa)) * 100 : 0;
+        // Hollinger Game Score (GmSc)
+        const gmsc = r.pts + 0.4 * fgm - 0.7 * fga - 0.4 * (fta - ftm) + 0.5 * r.reb + 0.7 * r.ast + r.stl + 0.7 * r.blk - tov;
+        const pPoss = fga + 0.44 * fta + tov;
+        const usg = (r.min > 0 && sum.poss > 0) ? clampF((pPoss / sum.poss) * (240 / Math.max(4, r.min * 5)) * 100, 0, 55) : 0;
+        return `
+          <tr>
+            <td class="clickable" onclick="showPlayerModal('${r.id}')">${r.name} <span style="color:var(--muted)">(${r.pos})</span></td>
+            <td>${r.min}</td>
+            <td><strong>${r.pts}</strong></td>
+            <td style="color:${gmsc>=18?'var(--gold)':gmsc>=10?'var(--green)':'#cbd5e1'}"><strong>${gmsc.toFixed(1)}</strong></td>
+            <td style="color:${ts>=62?'var(--green)':ts<45&&tsa>0?'var(--red)':'#e2e8f0'}">${tsa>0?ts.toFixed(1)+'%':'-'}</td>
+            <td>${fga>0?efg.toFixed(1)+'%':'-'}</td>
+            <td>${usg.toFixed(1)}%</td>
+            <td>${tov}</td>
+            <td style="color:${r.pm>=0?'var(--green)':'var(--red)'}">${r.pm>=0?'+':''}${r.pm}</td>
+          </tr>
+        `;
+      }).join('')}
+      <tr style="background:rgba(251,191,36,0.12);font-weight:900;border-top:2px solid var(--border)">
+        <td style="color:var(--gold)">團隊進階合計</td>
+        <td>—</td>
+        <td style="color:var(--gold)">${sum.pts}</td>
+        <td>ORTG ${sum.ortg.toFixed(1)}</td>
+        <td>${sum.ts.toFixed(1)}%</td>
+        <td>${sum.efg.toFixed(1)}%</td>
+        <td>AST ${sum.astPct.toFixed(0)}%</td>
+        <td>${sum.tov}</td>
+        <td>—</td>
+      </tr>
     </table></div>
   `;
+
   openModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
       <div>
@@ -2848,8 +2997,18 @@ function showBoxScoreModal(logId) {
         </div>
       </details>
     ` : ''}
-    ${renderTbl(g.userName + ' 數據', g.boxA)}
-    ${renderTbl(g.oppName + ' 數據', g.boxB)}
+    <div class="grid-2" style="margin-bottom:8px">
+      <button class="btn btn-sm ${!isAdv?'':'btn-sec'}" onclick="UI.boxMode='trad';showBoxScoreModal('${g.id}')">📋 傳統數據＋球隊合計</button>
+      <button class="btn btn-sm ${isAdv?'':'btn-sec'}" onclick="UI.boxMode='adv';showBoxScoreModal('${g.id}')">🧠 單場進階與四要素圖表</button>
+    </div>
+    ${isAdv ? `
+      ${renderGameChartsHtml(g, sumA, sumB)}
+      ${renderAdvTbl(g.userName, g.boxA, sumA)}
+      ${renderAdvTbl(g.oppName, g.boxB, sumB)}
+    ` : `
+      ${renderTradTbl(g.userName + ' 數據', g.boxA, sumA, g.dnpInjA)}
+      ${renderTradTbl(g.oppName + ' 數據', g.boxB, sumB, g.dnpInjB)}
+    `}
   `);
 }
 
@@ -4397,6 +4556,38 @@ function showTeamModal(tid) {
   `);
 }
 
+function renderPlayerRadarSvg(s, caps) {
+  const axes = [
+    ['終結', s.fin, caps.fin ?? s.fin],
+    ['投射', Math.round((s.three * 0.65 + s.mid * 0.35)), Math.round(((caps.three ?? s.three) * 0.65 + (caps.mid ?? s.mid) * 0.35))],
+    ['組織', Math.round((s.play * 0.65 + s.iq * 0.35)), Math.round(((caps.play ?? s.play) * 0.65 + (caps.iq ?? s.iq) * 0.35))],
+    ['外防', Math.round((s.perDef * 0.65 + s.steal * 0.35)), Math.round(((caps.perDef ?? s.perDef) * 0.65 + (caps.steal ?? s.steal) * 0.35))],
+    ['護框板', Math.round((s.rimDef * 0.5 + s.reb * 0.5)), Math.round(((caps.rimDef ?? s.rimDef) * 0.5 + (caps.reb ?? s.reb) * 0.5))],
+    ['體能', Math.round((s.ath * 0.6 + s.stamina * 0.4)), Math.round(((caps.ath ?? s.ath) * 0.6 + (caps.stamina ?? s.stamina) * 0.4))]
+  ];
+  const cx = 110, cy = 84, R = 58;
+  const pt = (idx, val) => {
+    const ang = -Math.PI / 2 + (idx * 2 * Math.PI) / 6;
+    const r = (clampF(val, 25, 99) / 100) * R;
+    return [cx + r * Math.cos(ang), cy + r * Math.sin(ang)];
+  };
+  const poly = (idxVal) => axes.map((a, i) => pt(i, a[idxVal]).map(n => n.toFixed(1)).join(',')).join(' ');
+  return `
+    <div style="display:flex;justify-content:center;margin-bottom:6px">
+      <svg viewBox="0 0 220 168" width="210" height="160">
+        ${[33, 66, 99].map(ring => `<polygon points="${axes.map((_, i) => pt(i, ring).map(n => n.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="rgba(148,163,184,0.2)" stroke-width="1"/>`).join('')}
+        ${axes.map((a, i) => {
+          const [ex, ey] = pt(i, 100);
+          const [lx, ly] = pt(i, 122);
+          return `<line x1="${cx}" y1="${cy}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="rgba(148,163,184,0.18)" stroke-width="1"/><text x="${lx.toFixed(1)}" y="${(ly+3).toFixed(1)}" text-anchor="middle" fill="#cbd5e1" font-size="9" font-weight="700">${a[0]}</text>`;
+        }).join('')}
+        <polygon points="${poly(2)}" fill="rgba(251,191,36,0.14)" stroke="rgba(251,191,36,0.45)" stroke-dasharray="3,2" stroke-width="1.2"/>
+        <polygon points="${poly(1)}" fill="rgba(56,189,248,0.28)" stroke="#38bdf8" stroke-width="1.8"/>
+      </svg>
+    </div>
+  `;
+}
+
 function showPlayerModal(pid) {
   let p = null, ownerTeam = null, isProspect = false;
   if (G) {
@@ -4489,7 +4680,8 @@ function showPlayerModal(pid) {
       </div>
     ` : ''}
     <div class="card" style="padding:10px">
-      <div class="card-title"><span>12 項精細攻防與天賦數值</span><span style="font-size:9px;color:var(--muted);font-weight:600">${isProspect && !p.scouted ? '微光為初估空間' : '微光為潛在空間'}</span></div>
+      <div class="card-title"><span>12 項攻防數值與六維雷達</span><span style="font-size:9px;color:var(--muted);font-weight:600">${isProspect && !p.scouted ? '虛線/微光為初估空間' : '虛線/微光為潛在空間'}</span></div>
+      ${renderPlayerRadarSvg(s, Object.fromEntries(Object.keys(s).map(k => [k, fogCap(k, s[k])])))}
       <div class="grid-2">
         ${statList.map(([lbl, val, cap]) => `
           <div class="bar-wrap">
@@ -4685,7 +4877,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.7 創隊 (雙模式)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.8 創隊 (雙模式)</div>
         ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
@@ -5269,6 +5461,25 @@ function renderLeagueStatsView() {
         </select>
       </div>
 
+      ${rosterRows.some(x => x.adv.gp > 0) ? `
+        <div style="background:rgba(15,23,42,0.78);border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px">
+          <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:6px">📈 隊內核心 EPM 綜合影響力分布（Top 8）</div>
+          ${[...rosterRows].filter(x => x.adv.gp > 0).sort((a,b) => b.adv.epm - a.adv.epm).slice(0, 8).map(({ p, adv }) => {
+            const w = clampF(Math.abs(adv.epm) * 12, 4, 48);
+            const pos = adv.epm >= 0;
+            return `
+              <div style="display:flex;align-items:center;gap:6px;font-size:10px;margin-bottom:4px">
+                <span class="clickable" style="width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" onclick="showPlayerModal('${p.id}')">${p.name}</span>
+                <div style="flex:1;position:relative;height:7px;background:#0f172a;border-radius:99px">
+                  <div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:rgba(148,163,184,0.45)"></div>
+                  <div style="position:absolute;${pos ? `left:50%;width:${w}%` : `right:50%;width:${w}%`};top:0;bottom:0;background:${pos?'var(--green)':'var(--red)'};border-radius:99px"></div>
+                </div>
+                <strong style="width:34px;text-align:right;color:${pos?'var(--green)':'var(--red)'}">${pos?'+':''}${adv.epm.toFixed(1)}</strong>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
       <div class="tbl-wrap">
         ${UI.statsTeamMode === 'trad' ? `
           <table>
@@ -5403,6 +5614,40 @@ function renderLeagueStatsView() {
             `).join('')}
           </table></div>
         `) : `
+          ${teamRows.some(r => r.gp > 0) ? (() => {
+            const valid = teamRows.filter(r => r.gp > 0);
+            const avgP = valid.reduce((s, r) => s + r.ppg, 0) / valid.length;
+            const avgO = valid.reduce((s, r) => s + r.oppg, 0) / valid.length;
+            const W = 340, H = 165, pL = 28, pR = 12, pT = 16, pB = 20;
+            const minX = Math.min(avgP - 9, ...valid.map(r => r.ppg)) - 1;
+            const maxX = Math.max(avgP + 9, ...valid.map(r => r.ppg)) + 1;
+            const minY = Math.min(avgO - 9, ...valid.map(r => r.oppg)) - 1;
+            const maxY = Math.max(avgO + 9, ...valid.map(r => r.oppg)) + 1;
+            const xOf = v => pL + ((v - minX) / Math.max(1, maxX - minX)) * (W - pL - pR);
+            // 防守越低(失分少)越靠上方！
+            const yOf = v => pT + ((v - minY) / Math.max(1, maxY - minY)) * (H - pT - pB);
+            const mx = xOf(avgP), my = yOf(avgO);
+            return `
+              <div style="background:rgba(15,23,42,0.82);border:1px solid var(--border);border-radius:11px;padding:8px;margin-bottom:10px">
+                <div style="font-size:11px;font-weight:800;color:var(--gold);margin-bottom:4px">🗺️ 聯盟攻防效率四象限散佈圖（右上＝攻守俱佳強權，點圓點看單隊）</div>
+                <svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block">
+                  <rect x="${pL}" y="${pT}" width="${W-pL-pR}" height="${H-pT-pB}" fill="rgba(15,23,42,0.6)" stroke="rgba(148,163,184,0.2)"/>
+                  <line x1="${mx.toFixed(1)}" y1="${pT}" x2="${mx.toFixed(1)}" y2="${H-pB}" stroke="rgba(148,163,184,0.35)" stroke-dasharray="3,2"/>
+                  <line x1="${pL}" y1="${my.toFixed(1)}" x2="${W-pR}" y2="${my.toFixed(1)}" stroke="rgba(148,163,184,0.35)" stroke-dasharray="3,2"/>
+                  <text x="${W-pR-4}" y="${pT+10}" text-anchor="end" fill="#34d399" font-size="8" font-weight="800">🏆 爭冠強權</text>
+                  <text x="${pL+4}" y="${pT+10}" fill="#38bdf8" font-size="8" font-weight="700">🛡️ 防守鐵軍</text>
+                  <text x="${W-pR-4}" y="${H-pB-4}" text-anchor="end" fill="#fbbf24" font-size="8" font-weight="700">🔥 進攻大隊</text>
+                  <text x="${pL+4}" y="${H-pB-4}" fill="#f87171" font-size="8" font-weight="700">🧱 重建區</text>
+                  <text x="${W/2}" y="${H-4}" text-anchor="middle" fill="#94a3b8" font-size="8">場均得分 (高 →)</text>
+                  <text x="10" y="${H/2}" text-anchor="middle" fill="#94a3b8" font-size="8" transform="rotate(-90 10 ${H/2})">失分 (低 ↑)</text>
+                  ${valid.map(r => {
+                    const cx = xOf(r.ppg), cy = yOf(r.oppg), isU = r.t.id === 'user';
+                    return `<g style="cursor:pointer" onclick="jumpToTeamStats('${r.t.id}')"><circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isU?5.5:3.8}" fill="${isU?'#fbbf24':r.t.color}" stroke="${isU?'#fff':'rgba(255,255,255,0.4)'}" stroke-width="${isU?1.8:0.8}"/><text x="${cx.toFixed(1)}" y="${(cy-6).toFixed(1)}" text-anchor="middle" fill="${isU?'#fbbf24':'#cbd5e1'}" font-size="${isU?8.5:6.5}" font-weight="${isU?900:600}">${r.t.abbr}</text></g>`;
+                  }).join('')}
+                </svg>
+              </div>
+            `;
+          })() : ''}
           <div class="tbl-wrap"><table>
             <tr><th>球隊</th><th>戰績</th><th>得分</th><th>失分</th><th>淨勝</th><th>籃板</th><th>助攻</th><th>3P%</th></tr>
             ${teamRows.map(r => `
@@ -5540,6 +5785,18 @@ function render() {
             <span class="tag">均高${lineup.avgHeight}/展${lineup.avgWingspan}</span>
             ${lineup.missingPct > 0 ? `<span class="tag warn">⚠️ 有位置未配滿100%</span>` : ''}
           </div>
+          ${(() => {
+            const injList = user.roster.filter(p => !p.stashed && p.injury > 0);
+            if (!injList.length) return '';
+            return `
+              <div style="padding:7px 9px;border-radius:9px;background:rgba(248,113,113,0.14);border:1px solid var(--red);margin-bottom:10px;font-size:11px">
+                <div style="font-weight:800;color:var(--red);margin-bottom:3px">🏥 目前傷兵名單（無法上場：${injList.length} 人）</div>
+                <div style="display:flex;flex-wrap:wrap;gap:5px">
+                  ${injList.map(p => `<span class="tag warn" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.name} (${p.pos}/${p.ovr}) 缺陣 ${p.injury} 場</span>`).join('')}
+                </div>
+              </div>
+            `;
+          })()}
           ${G.phase === 'regular' ? `
             <div class="grid-3" style="margin-bottom:6px">
               <button class="btn btn-sm" onclick="advanceGame(true)">🏀 打 1 場 (${G.gameNum}/82)</button>
@@ -5712,6 +5969,18 @@ function render() {
             </select>
           </div>
         </div>
+        ${(() => {
+          const injList = user.roster.filter(p => !p.stashed && p.injury > 0);
+          if (!injList.length) return '';
+          return `
+            <div class="card" style="background:rgba(248,113,113,0.12);border-color:var(--red);padding:10px">
+              <div class="card-title" style="color:var(--red);margin-bottom:4px">🏥 傷兵無法排入輪換（${injList.length} 人）</div>
+              <div style="display:flex;flex-wrap:wrap;gap:5px">
+                ${injList.map(p => `<span class="tag warn" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.name} (${formatPos(p)}/OVR ${p.ovr}) 預計再缺 ${p.injury} 場</span>`).join('')}
+              </div>
+            </div>
+          `;
+        })()}
         <div class="card">
           <div class="card-title">
             <span>位置上場比例分配（每位置上限 100%）</span>
@@ -5782,7 +6051,7 @@ function render() {
               <div class="p-row">
                 <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span> ${p.stashed?'<span class="tag">海外放養</span>':''} ${p.gleague?'<span class="tag">發展聯盟</span>':''}</div>
+                  <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span> ${p.injury>0?`<span class="tag warn">🏥 傷停${p.injury}場</span>`:''} ${p.stashed?'<span class="tag">海外放養</span>':''} ${p.gleague?'<span class="tag">發展聯盟</span>':''}</div>
                   <div style="font-size:10px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • 上場${totPct}% • $${p.salary}M(${p.years}年)</div>
                   <div style="font-size:10px;color:var(--muted)">${adv.gp ? `${adv.ppg.toFixed(1)}分 ${adv.rpg.toFixed(1)}板 ${adv.apg.toFixed(1)}助 • PER ${adv.per.toFixed(1)} • EPM ${adv.epm>=0?'+':''}${adv.epm.toFixed(1)}` : `疲勞:${p.fatigue}% ${p.injury>0?'• 傷停'+p.injury+'場':''}`}</div>
                 </div>
@@ -6057,7 +6326,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.7！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.8！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -6088,7 +6357,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 14.7 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 14.8 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
