@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 14.3 籃球經理人 (單隊深度檢視與交易情蒐版)</title>
+  <title>HoopGM 14.4 籃球經理人 (720人完整生態與退休代謝版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1013,31 +1013,49 @@ function buildCreationPool() {
 // 模式 B：30隊（或次級10隊）S 型夢幻選秀引擎（Fantasy Snake Draft）
 function buildFantasyPool(teamCount, tier) {
   const pool = [];
-  const totalNeeded = teamCount * 12 + 40; // 12輪 + 40名開季自由市場待命池
   if (tier === 1) {
-    // 5 位隨機歷史傳奇奇才（佔比 ~1.2%）
+    // 完整 720 人聯盟生態池：主聯盟 30隊×15人(450) + 次級 10隊×15人(150) + 自由市場待命池(120)
+    const totalNeeded = 720;
+    // 1) 5 位隨機歷史傳奇奇才（佔比 ~0.7%）
     const chosenLegends = [...UNICORN_TEMPLATES].sort(() => Math.random() - 0.5).slice(0, 5);
     chosenLegends.forEach(u => {
       pool.push(genPlayer({ targetOvr: rand(87, 91), age: rand(20, 29), truePot: rand(95, 98), unicornKey: u.key }));
     });
-    // 22 位全明星等級（83-87）
-    for (let i = 0; i < 22; i++) pool.push(genPlayer({ targetOvr: rand(83, 87), age: rand(22, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-    // 70 位優質先發（77-82）
-    for (let i = 0; i < 70; i++) pool.push(genPlayer({ targetOvr: rand(77, 82), age: rand(21, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-    // 145 位主力輪換（71-76）
-    for (let i = 0; i < 145; i++) pool.push(genPlayer({ targetOvr: rand(71, 76), age: rand(20, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-    // 剩餘補齊潛力新秀與板凳（63-70）
+    // 2) 25 位全明星等級（83-87）
+    for (let i = 0; i < 25; i++) pool.push(genPlayer({ targetOvr: rand(83, 87), age: rand(22, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 3) 85 位優質先發（77-82）
+    for (let i = 0; i < 85; i++) pool.push(genPlayer({ targetOvr: rand(77, 82), age: rand(21, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 4) 175 位主力輪換（71-76）
+    for (let i = 0; i < 175; i++) pool.push(genPlayer({ targetOvr: rand(71, 76), age: rand(20, 33), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 5) 230 位板凳輪換／潛力新秀／次級核心（65-70）
+    for (let i = 0; i < 230; i++) {
+      const isRk = i < 70;
+      pool.push(genPlayer({
+        targetOvr: rand(65, 70),
+        age: isRk ? rand(19, 21) : rand(22, 34),
+        truePot: isRk ? rand(79, 92) : rand(67, 76),
+        isRookie: isRk,
+        arch: ARCHETYPES[i % ARCHETYPES.length]
+      }));
+    }
+    // 6) 剩餘 200 位次級戰力／發展聯盟與自由市場待命（58-64）
     while (pool.length < totalNeeded) {
-      const isRk = Math.random() < 0.35;
-      pool.push(genPlayer({ targetOvr: rand(63, 70), age: isRk ? rand(19, 21) : rand(22, 32), truePot: isRk ? rand(80, 93) : rand(68, 77), isRookie: isRk }));
+      const isRk = Math.random() < 0.30;
+      pool.push(genPlayer({
+        targetOvr: rand(58, 64),
+        age: isRk ? rand(19, 22) : rand(23, 35),
+        truePot: isRk ? rand(73, 85) : rand(61, 69),
+        isRookie: isRk
+      }));
     }
   } else {
-    // 次級聯盟 10 隊夢幻選秀池
-    for (let i = 0; i < 12; i++) pool.push(genPlayer({ targetOvr: rand(72, 76), age: rand(21, 30), arch: ARCHETYPES[i % ARCHETYPES.length] }));
-    for (let i = 0; i < 45; i++) pool.push(genPlayer({ targetOvr: rand(66, 71), age: rand(20, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    // 次級聯盟 10 隊夢幻選秀池：240 人（10隊×15人=150 + 自由市場90人）
+    const totalNeeded = 240;
+    for (let i = 0; i < 16; i++) pool.push(genPlayer({ targetOvr: rand(72, 76), age: rand(21, 31), arch: ARCHETYPES[i % ARCHETYPES.length] }));
+    for (let i = 0; i < 64; i++) pool.push(genPlayer({ targetOvr: rand(66, 71), age: rand(20, 32), arch: ARCHETYPES[i % ARCHETYPES.length] }));
     while (pool.length < totalNeeded) {
       const isRk = Math.random() < 0.35;
-      pool.push(genPlayer({ targetOvr: rand(59, 66), age: isRk ? rand(19, 21) : rand(22, 32), truePot: isRk ? rand(76, 88) : rand(64, 72), isRookie: isRk }));
+      pool.push(genPlayer({ targetOvr: rand(58, 65), age: isRk ? rand(19, 21) : rand(22, 34), truePot: isRk ? rand(75, 88) : rand(62, 71), isRookie: isRk }));
     }
   }
   pool.sort((a, b) => b.ovr - a.ovr || b.truePot - a.truePot);
@@ -1097,7 +1115,7 @@ function startFantasyDraftSession() {
   // 隨機抽籤決定首輪順位（1~30 或 1~10）
   const baseOrder = [...draftTeams].sort(() => Math.random() - 0.5);
   const userSlotNo = baseOrder.findIndex(t => t.id === 'user') + 1;
-  const rounds = 12;
+  const rounds = 15;
   const order = [];
   for (let r = 1; r <= rounds; r++) {
     const row = (r % 2 === 1) ? baseOrder : [...baseOrder].reverse();
@@ -1215,16 +1233,23 @@ function launchGameFromFantasyDraft() {
 
   // 補齊另一個層級的球隊（維持 30 主聯盟 + 10 次級聯盟結構）
   if (fd.tier === 1) {
-    AI_TEAMS_T2.forEach((t, idx) => {
-      const tm = {
-        id: 'ai2_' + idx, name: t.name, abbr: t.abbr, color: t.color,
-        tier: 2, conf: t.conf, market: t.market, wins: 0, losses: 0,
-        roster: makeAiRoster(2, idx < 3 ? 'contender' : 'mid'), rotation: null,
-        tactic: pick(Object.keys(TACTICS)), chemistry: 75, teamStats: emptyTeamStats()
-      };
-      autoBuildRotation(tm);
-      teams.push(tm);
-    });
+    // 720 人大池中，主聯盟 30 隊選完 450 人後，剩餘 270 人直接由次級 10 隊依 S 型挑走 150 人（每隊 15 人）！
+    const t2Teams = AI_TEAMS_T2.map((t, idx) => ({
+      id: 'ai2_' + idx, name: t.name, abbr: t.abbr, color: t.color,
+      tier: 2, conf: t.conf, market: t.market, wins: 0, losses: 0,
+      roster: [], rotation: null,
+      tactic: pick(Object.keys(TACTICS)), chemistry: 75, teamStats: emptyTeamStats()
+    }));
+    for (let r = 0; r < 15; r++) {
+      const seq = (r % 2 === 0) ? t2Teams : [...t2Teams].reverse();
+      seq.forEach(tm => {
+        if (fd.pool.length > 0) {
+          const pickIdx = rand(0, Math.min(4, fd.pool.length - 1));
+          tm.roster.push(fd.pool.splice(pickIdx, 1)[0]);
+        }
+      });
+    }
+    t2Teams.forEach(tm => { autoBuildRotation(tm); teams.push(tm); });
   } else {
     const t1List = [...AI_TEAMS_T1, AI_TEAMS_T2[0]];
     const shuffledUnicorns = [...UNICORN_TEMPLATES].sort(() => Math.random() - 0.5).slice(0, 5);
@@ -1243,7 +1268,7 @@ function launchGameFromFantasyDraft() {
   }
 
   teams.forEach(t => { autoBuildRotation(t); autoAssignScoringOptions(t); });
-  const leftoverFa = fd.pool.slice(0, 45);
+  const leftoverFa = fd.pool.slice(0, 120);
 
   G = {
     season: 1, phase: 'regular', gameNum: 0, maxGames: 82, teams,
@@ -1259,12 +1284,12 @@ function launchGameFromFantasyDraft() {
     cupDone: false, buyoutDone: false, cupResult: null, postseasonLog: [], lastBox: null,
     ladders: { lastGame: 0, t1: { mvp: [], rookie: [] }, t2: { mvp: [], rookie: [] } },
     tradeOffers: [], playoffs: null, playIn: null, lottery: null,
-    pendingOptions: [], rfaOffers: [], draftPicks: [], awardsHistory: []
+    pendingOptions: [], rfaOffers: [], draftPicks: [], awardsHistory: [], retiredLog: [], lastOffseasonTurnover: null
   };
   ensureDraftPicks();
   UI.fantasyDraft = null;
   UI.standingsView = userTeam.tier === 1 ? 'west' : 't2';
-  addNews('聯盟焦點', `⚡ 30 隊 S 型夢幻選秀落幕！${userTeam.name} 正式啟航`, `第 ${fd.userSlotNo} 順位起手完成 12 輪選秀，全新均勢聯盟 82 場例行賽開打！`, 'user');
+  addNews('聯盟焦點', `⚡ 30 隊 S 型夢幻選秀落幕！${userTeam.name} 正式啟航`, `720 人完整大池完成 15 輪選秀（主聯盟 450 人＋次級 150 人＋自由市場 ${leftoverFa.length} 人），第 ${fd.userSlotNo} 順位起手開打！`, 'user');
   saveGame(); render();
 }
 
@@ -1544,7 +1569,9 @@ function initNewGame() {
     pendingOptions: [],
     rfaOffers: [],
     draftPicks: [],
-    awardsHistory: []
+    awardsHistory: [],
+    retiredLog: [],
+    lastOffseasonTurnover: null
   };
   ensureDraftPicks();
   G.lottery = generateLotteryResults();
@@ -1575,6 +1602,8 @@ function loadGame() {
       if (G && G.lottery === undefined) G.lottery = null;
       if (G && !Array.isArray(G.pendingOptions)) G.pendingOptions = [];
       if (G && !Array.isArray(G.rfaOffers)) G.rfaOffers = [];
+      if (G && !Array.isArray(G.retiredLog)) G.retiredLog = [];
+      if (G && G.lastOffseasonTurnover === undefined) G.lastOffseasonTurnover = null;
       if (G) ensureDraftPicks();
     }
   } catch (e) { console.error(e); }
@@ -3046,6 +3075,130 @@ function decideRfaOffer(offerId, match) {
   saveGame(); render();
 }
 
+// ===== Annual League Turnover Engine (Retirements, League Exits & Hall of Fame) =====
+function calcRetirementChance(p) {
+  if (p.age < 34) return 0;
+  let prob = 0;
+  if (p.age === 34) prob = p.ovr < 74 ? 0.22 : 0.08;
+  else if (p.age === 35) prob = p.ovr < 74 ? 0.38 : 0.16;
+  else if (p.age === 36) prob = p.ovr < 76 ? 0.54 : 0.28;
+  else if (p.age === 37) prob = p.ovr < 78 ? 0.72 : 0.45;
+  else if (p.age === 38) prob = 0.74;
+  else if (p.age === 39) prob = 0.88;
+  else prob = 0.98;
+  // 仍維持高水準的頂級球星更傾向多打一兩季
+  if (p.ovr >= 82 && p.age <= 38) prob *= 0.62;
+  return clampF(prob, 0, 0.99);
+}
+
+function processAnnualLeagueTurnover() {
+  if (!Array.isArray(G.retiredLog)) G.retiredLog = [];
+  let retiredCount = 0, leftCount = 0;
+  const userRetiredNames = [];
+  const notableRetired = [];
+
+  // 1) 各隊球員退休與嚴重退化離隊判定
+  G.teams.forEach(tm => {
+    const survivors = [];
+    tm.roster.forEach(p => {
+      const retChance = calcRetirementChance(p);
+      const isRetiring = (retChance > 0 && Math.random() < retChance) || p.age >= 41;
+      if (isRetiring) {
+        retiredCount++;
+        const isHof = !!(p.unicornKey || (p.awards || 0) >= 2 || (p.career?.pts || 0) >= 7500);
+        const isNotable = tm.id === 'user' || isHof || p.ovr >= 78 || (p.awards || 0) >= 1 || (p.career?.pts || 0) >= 2500;
+        if (isNotable) {
+          const entry = {
+            season: G.season,
+            name: p.name,
+            pos: formatPos(p),
+            age: p.age,
+            lastTeam: tm.name,
+            lastTeamAbbr: tm.abbr,
+            ovr: p.ovr,
+            careerPts: p.career?.pts || 0,
+            careerGp: p.career?.gp || 0,
+            awards: p.awards || 0,
+            awardLog: Array.isArray(p.awardLog) ? [...p.awardLog] : [],
+            unicornTag: p.unicornTag || '',
+            hof: isHof
+          };
+          G.retiredLog.unshift(entry);
+          notableRetired.push(entry);
+        }
+        if (tm.id === 'user') {
+          userRetiredNames.push(`${p.name}(${p.age}歲)`);
+          addNews('聯盟焦點', `🕊️ 功成身退！${tm.name} 老將 ${p.name} 宣布正式退休`,
+            `享年 ${p.age} 歲球齡，生涯累積 ${p.career?.pts||0} 分${isHof ? '，正式入選聯盟名人堂 🏛️！' : '。'}`, 'user');
+        } else if (isHof) {
+          addNews('聯盟焦點', `🏛️ 傳奇謝幕！${tm.name} ${p.name} 宣布退休並入選名人堂`,
+            `${p.age} 歲高掛球鞋，生涯累積 ${p.career?.pts||0} 分、${p.awards||0} 座年度大獎！`, tm.id);
+        }
+        // 同步清除待處理選項或核心設定
+        if (tm.id === 'user') {
+          G.pendingOptions = (G.pendingOptions || []).filter(o => o.id !== p.id);
+        }
+      } else {
+        survivors.push(p);
+      }
+    });
+    tm.roster = survivors;
+    if (tm.id !== 'user') autoBuildRotation(tm);
+  });
+
+  // 2) 自由市場自然老化、退休與淡出聯盟（轉戰海外／告別職業籃壇）
+  const nextFa = [];
+  (G.faPool || []).forEach(p => {
+    p.age = (p.age || 24) + 1;
+    if (p.age >= 31) {
+      const loss = Math.max(1, p.age - 30);
+      ['ath','stamina','perDef','fin'].forEach(k => {
+        if (p.stats && Math.random() < 0.7) p.stats[k] = clamp(p.stats[k] - rand(0, loss), 35, 98);
+      });
+      if (p.stats) p.ovr = calcOvr(p.stats, p);
+    }
+    const retProb = calcRetirementChance(p);
+    if ((retProb > 0 && Math.random() < retProb) || p.age >= 39) {
+      retiredCount++;
+    } else if ((p.age >= 29 && p.ovr <= 65) || (p.age >= 33 && p.ovr <= 70) || (p.ovr <= 61 && Math.random() < 0.45)) {
+      leftCount++; // 實力不足或無人問津，自然淡出聯盟轉戰海外
+    } else {
+      nextFa.push(p);
+    }
+  });
+
+  // 3) 注入本季海外與發展聯盟新血（搭配 60 名選秀新秀，維持全聯盟 ~700 人動態平衡）
+  const freshEntrants = [];
+  const domFreshCnt = rand(18, 24);
+  for (let i = 0; i < domFreshCnt; i++) {
+    freshEntrants.push(genPlayer({ targetOvr: rand(64, 83), age: rand(22, 29) }));
+  }
+  for (let i = 0; i < 6; i++) {
+    const ov = genPlayer({ targetOvr: rand(73, 82), age: rand(23, 28), region: pick(REGIONS.slice(1)) });
+    ov.isOverseasStar = true;
+    freshEntrants.push(ov);
+  }
+
+  // 控制自由市場總池維持在約 80~110 名活躍待命球員
+  G.faPool = [...freshEntrants, ...nextFa].sort((a, b) => b.ovr - a.ovr).slice(0, 105);
+  if (G.retiredLog.length > 80) G.retiredLog = G.retiredLog.slice(0, 80);
+
+  G.lastOffseasonTurnover = {
+    season: G.season,
+    retiredCount,
+    leftCount,
+    newDraftees: 60,
+    newFaEntrants: freshEntrants.length,
+    userRetiredNames,
+    notableRetired: notableRetired.slice(0, 6)
+  };
+
+  addNews('聯盟焦點',
+    `🔄 休賽季聯盟新陳代謝：${retiredCount} 人退休、${leftCount} 人淡出，${60 + freshEntrants.length} 名新血加入`,
+    `60 名選秀新秀與 ${freshEntrants.length} 名海外／發展聯盟好手投入市場，全聯盟維持約 700 人動態生態！`
+  );
+}
+
 function enterOffseason() {
   stopDraftAuto();
   if (G.pendingTierChanges && G.pendingTierChanges.length) {
@@ -3159,15 +3312,8 @@ function enterOffseason() {
     }
   });
 
-  // 補充新一批休賽季自由球員
-  const keptFa = (G.faPool || []).filter(p => p.age < 37).slice(0, 25);
-  const freshFa = [];
-  for (let i = 0; i < 20; i++) freshFa.push(genPlayer({ targetOvr: rand(68, 88), age: rand(23, 33) }));
-  for (let i = 0; i < 5; i++) {
-    const ov = genPlayer({ targetOvr: rand(75, 83), age: rand(24, 28), region: pick(REGIONS.slice(1)) });
-    ov.isOverseasStar = true; freshFa.push(ov);
-  }
-  G.faPool = [...freshFa, ...keptFa];
+  // 執行聯盟年度新陳代謝：老化退休、低戰力淡出聯盟、海外／發展聯盟新血注入與名人堂紀錄
+  processAnnualLeagueTurnover();
   addNews('選秀動態', `🎱 第 ${G.season + 1} 屆樂透抽籤與合約選項日啟動！`, `本屆選秀評級：${G.draft.grade}，快去開獎爭奪狀元籤！`);
   saveGame(); render();
 }
@@ -3510,6 +3656,19 @@ function startNextSeason() {
   G.ladders = { lastGame: 0, t1: { mvp: [], rookie: [] }, t2: { mvp: [], rookie: [] } };
   G.teams.forEach(t => {
     t.wins = 0; t.losses = 0; t.teamStats = emptyTeamStats();
+    if (t.id !== 'user') {
+      // AI 球隊休賽季補齊因退休或交易減少的名單（維持 12~15 人健康陣容）
+      while (t.roster.length < 13 && G.faPool.length > 25) {
+        const pickIdx = t.tier === 1 ? rand(0, Math.min(8, G.faPool.length - 1)) : rand(Math.min(10, G.faPool.length - 1), Math.min(24, G.faPool.length - 1));
+        const signed = G.faPool.splice(pickIdx, 1)[0];
+        if (signed) { signed.years = rand(1, 3); t.roster.push(signed); }
+      }
+      while (t.roster.length > MAX_REGULAR_ROSTER) {
+        t.roster.sort((a, b) => b.ovr - a.ovr);
+        const cut = t.roster.pop();
+        if (cut) { cut.years = 1; G.faPool.push(cut); }
+      }
+    }
     t.roster.forEach(p => { p.seasonStats = emptySeasonStats(); p.seasonStartOvr = p.ovr; p.formMod = 0; p.extRejected = false; });
     if (t.id !== 'user') autoBuildRotation(t);
   });
@@ -3937,11 +4096,11 @@ function renderFantasyDraftWizard() {
     <div class="container">
       <div class="card" style="border-color:${isUserTurn?'var(--gold)':'var(--border)'};background:${isUserTurn?'rgba(251,191,36,0.12)':'linear-gradient(145deg, rgba(17,24,39,0.96), rgba(30,41,59,0.76))'}">
         <div class="card-title">
-          <span>${isDone ? '🏁 12 輪 S 型夢幻選秀全部完成！' : `第 ${curSlot.round}/${fd.rounds} 輪 • 總第 ${curSlot.overall} 順位`}</span>
+          <span>${isDone ? '🏁 15 輪 S 型夢幻選秀全部完成！' : `第 ${curSlot.round}/${fd.rounds} 輪 • 總第 ${curSlot.overall} 順位`}</span>
           <span class="pill">首輪順位 #${fd.userSlotNo}</span>
         </div>
         ${isDone ? `
-          <div style="font-size:12px;color:var(--green);margin-bottom:10px">全聯盟 ${fd.teamCount} 支球隊均已挑滿 12 人，剩餘 ${fd.pool.length} 名球員將進入開季自由市場待命！</div>
+          <div style="font-size:12px;color:var(--green);margin-bottom:10px">主聯盟 ${fd.teamCount} 隊均已挑滿 ${fd.rounds} 人！按下開季後，剩餘 ${fd.pool.length} 名球員將先由次級 10 隊挑選 150 人，其餘進入開季自由市場待命！</div>
           <button class="btn btn-block" onclick="launchGameFromFantasyDraft()">🚀 正式開啟第 1 賽季 82 場例行賽</button>
         ` : isUserTurn ? `
           <div style="font-size:13px;font-weight:800;color:var(--gold);margin-bottom:6px">🔔 輪到你選秀！請從下方挑選第 ${curSlot.round} 輪球員</div>
@@ -4038,7 +4197,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.3 創隊 (雙模式)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 14.4 創隊 (雙模式)</div>
         ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
@@ -4052,7 +4211,7 @@ function renderInitWizard() {
           </button>
           <button onclick="UI.initMode='fantasy';render()" style="text-align:left;padding:10px;border-radius:11px;cursor:pointer;border:1px solid ${UI.initMode==='fantasy'?'var(--accent)':'var(--border)'};background:${UI.initMode==='fantasy'?'var(--accent-soft)':'rgba(15,23,42,0.75)'};color:var(--text)">
             <div style="font-size:13px;font-weight:900">⚡ 30隊 S 型夢幻選秀</div>
-            <div style="font-size:10px;color:var(--muted);margin-top:3px">全聯盟打散重洗，30 隊依隨機順位進行 12 輪蛇形選秀（含 5 位歷史傳奇奇才），公平起跑！</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:3px">全聯盟打散重洗，720 人完整大池！30 隊依隨機順位進行 15 輪蛇形選秀（含 5 位歷史傳奇奇才），公平起跑！</div>
           </button>
         </div>
 
@@ -4090,8 +4249,8 @@ function renderInitWizard() {
         <div class="card" style="border-color:var(--gold);background:rgba(251,191,36,0.08)">
           <div class="card-title">⚡ ${UI.initTier===1?'30 隊':'10 隊'} S 型夢幻選秀規則說明</div>
           <div style="font-size:12px;color:#e2e8f0;line-height:1.6;margin-bottom:12px">
-            • 系統將隨機抽出你的首輪順位（第 1～${UI.initTier===1?30:10} 順位），採標準 <strong>S 型蛇形順序</strong>（第 1 輪 1→${UI.initTier===1?30:10}、第 2 輪 ${UI.initTier===1?30:10}→1）共選 <strong>12 輪</strong>。<br>
-            • 全聯盟 ${UI.initTier===1?'400 名球員（含 5 位歷史傳奇奇才）':'160 名球員'} 開放所有球隊公平競逐，AI 也會依位置需求與潛力搶人。<br>
+            • 系統將隨機抽出你的首輪順位（第 1～${UI.initTier===1?30:10} 順位），採標準 <strong>S 型蛇形順序</strong>（第 1 輪 1→${UI.initTier===1?30:10}、第 2 輪 ${UI.initTier===1?30:10}→1）共選 <strong>15 輪</strong>。<br>
+            • 全聯盟 ${UI.initTier===1?'720 名完整生態球員池（含 5 位歷史傳奇奇才；主聯盟選 450 人 → 次級 10 隊續挑 150 人 → 餘 120 人進自由市場）':'240 名球員'} 開放所有球隊公平競逐，AI 也會依位置需求與潛力搶人。<br>
             • 選秀過程可隨時「跳至我方順位」或把後段輪次交給 AI 自動補齊。
           </div>
           <button class="btn btn-block" onclick="startFantasyDraftSession()">🎲 抽籤決定順位，立即進入 S 型夢幻選秀！</button>
@@ -4203,6 +4362,14 @@ function renderOffseasonCard(user) {
       </div>
 
       ${step === 1 ? `
+        ${G.lastOffseasonTurnover && G.lastOffseasonTurnover.season === G.season ? `
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.78);border:1px solid var(--border);margin-bottom:10px;font-size:11px">
+            <div style="font-weight:800;color:var(--cyan);margin-bottom:3px">🔄 休賽季聯盟新陳代謝速報</div>
+            <div style="color:#e2e8f0">本季共有 <strong style="color:var(--gold)">${G.lastOffseasonTurnover.retiredCount} 名</strong>球員退休、<strong style="color:var(--muted)">${G.lastOffseasonTurnover.leftCount} 名</strong>淡出聯盟；迎來 <strong style="color:var(--green)">${G.lastOffseasonTurnover.newDraftees} 名</strong>選秀新秀與 <strong style="color:var(--green)">${G.lastOffseasonTurnover.newFaEntrants} 名</strong>海外／發展聯盟新血！</div>
+            ${G.lastOffseasonTurnover.userRetiredNames.length ? `<div style="color:var(--gold);margin-top:3px">🕊️ 本隊退休老將：${G.lastOffseasonTurnover.userRetiredNames.join('、')}</div>` : ''}
+            ${G.lastOffseasonTurnover.notableRetired.length ? `<div style="color:var(--muted);margin-top:2px;font-size:10px">焦點退休：${G.lastOffseasonTurnover.notableRetired.map(r => `${r.hof?'🏛️':''}${r.name}(${r.lastTeamAbbr}/${r.age}歲)`).join('、')}</div>` : ''}
+          </div>
+        ` : ''}
         <div style="font-size:12px;font-weight:800;color:var(--gold);margin-bottom:4px">A. 合約選項日（球隊選項 TO 決策）</div>
         ${pendingOpts.length === 0 ? `<div style="font-size:11px;color:var(--green);margin-bottom:10px">${G.season===0 ? '🌱 擴編創隊休賽季無既有合約選項，請直接參與下方「創隊樂透抽籤」（保證樂透第 4 種子，12.5% 狀元機率）！' : '✅ 無待決策的球隊選項（球員選項 PO 已於稍早自動回覆，可於新聞查看）。'}</div>` : pendingOpts.map(o => `
           <div class="p-row">
@@ -5363,6 +5530,26 @@ function render() {
         `).join('')}
       </div>
       <div class="card">
+        <div class="card-title"><span>🕊️ 退休球星與名人堂名冊</span><span class="pill gold">已收錄 ${(G.retiredLog||[]).length} 位</span></div>
+        ${(!G.retiredLog || G.retiredLog.length === 0) ? `<div style="font-size:11px;color:var(--muted)">每季休賽季將自然有資深老將宣布退休，具代表性球星與名人堂傳奇會永久收錄於此！</div>` : `
+          <div style="max-height:30vh;overflow-y:auto">
+            ${G.retiredLog.slice(0, 20).map(r => `
+              <div class="p-row" style="padding:7px 9px;border-color:${r.hof?'rgba(251,191,36,0.45)':'var(--border)'}">
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:12px;font-weight:800">
+                    ${r.hof ? '<span class="tag gold">🏛️名人堂</span>' : ''}
+                    ${r.name} <span class="tag">${r.pos}</span>
+                    ${r.unicornTag ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${r.unicornTag}</span>` : ''}
+                  </div>
+                  <div style="font-size:10px;color:var(--muted)">S${r.season} 於 ${r.lastTeam} 退休（${r.age}歲）• 生涯 ${r.careerGp} 場 / ${r.careerPts} 分${r.awards ? ` • ${r.awards} 座大獎` : ''}</div>
+                </div>
+                <div style="font-size:10px;color:var(--gold);text-align:right">退役OVR ${r.ovr}</div>
+              </div>
+            `).join('')}
+          </div>
+        `}
+      </div>
+      <div class="card">
         <div class="card-title">🚀 總管職涯跳槽</div>
         ${G.teams.filter(t => t.id !== 'user').slice(0, 8).map(t => `
           <div class="p-row">
@@ -5382,7 +5569,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.3！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 14.4！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -5413,7 +5600,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 14.3 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 14.4 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }

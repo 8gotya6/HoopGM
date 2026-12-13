@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 14.3 籃球經理人",
+  "name": "HoopGM 14.4 籃球經理人",
   "short_name": "HoopGM",
-  "description": "單隊完整數據檢視與交易情蒐、真實擴編休賽季創隊、30隊S型夢幻選秀與NBA總管完全體",
+  "description": "720人完整聯盟生態、30隊×15輪S型夢幻選秀、年度退休與名人堂新陳代謝系統",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
