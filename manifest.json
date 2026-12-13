@@ -1,0 +1,25 @@
+{
+  "name": "HoopGM 9.0 籃球經理人",
+  "short_name": "HoopGM",
+  "description": "籃球經理人模擬遊戲：雙層升降、精細數值、選秀養成與王朝經營",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b1120",
+  "theme_color": "#0b1120",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
