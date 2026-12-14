@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 14.8 籃球經理人",
+  "name": "HoopGM 15.2 籃球經理人",
   "short_name": "HoopGM",
-  "description": "傷兵名單顯示、單場Box球隊合計與進階數據、四要素對比、六維雷達與攻防象限圖",
+  "description": "五大部門職員S+至C-評級、特質與聘僱市場、球探誤判與離線長週期任務版",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
