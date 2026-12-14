@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 16.4 籃球經理人 (Q版卡通直式實戰籃球視覺版)</title>
+  <title>HoopGM 16.5 籃球經理人 (成長節奏平衡・幕僚更換確認・單場與賽季完整數據版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -1302,9 +1302,17 @@ function applyRealWorldTradeoffs(pos, phys, stats) {
 }
 
 function calcOvr(s, phys) {
+  const strVal = Number.isFinite(s.strength) ? s.strength : Math.round(((s.size || 70) * 0.6 + (s.fin || 65) * 0.4));
+  const agiVal = Number.isFinite(s.agility) ? s.agility : Math.round(((s.ath || 65) * 0.6 + (s.perDef || 65) * 0.4));
+  const cltVal = Number.isFinite(s.clutch) ? s.clutch : Math.round(((s.iq || 65) * 0.55 + (s.mid || 65) * 0.45));
+  const cmpVal = Number.isFinite(s.composure) ? s.composure : Math.round(((s.iq || 65) * 0.6 + (s.play || 65) * 0.4));
+  const wrkVal = Number.isFinite(s.workEthic) ? s.workEthic : 66;
+
   const off = (s.fin * 1.1 + s.mid * 0.9 + s.three * 1.15 + s.play * 1.05) / 4.2;
   const def = (s.perDef * 1.1 + s.rimDef * 1.05 + s.reb * 0.95 + s.steal * 0.9) / 4.0;
-  const ath = (s.size * 1.15 + s.ath * 1.0 + s.iq * 1.05) / 3.2;
+  const ath = (s.size * 0.95 + s.ath * 1.0 + (s.stamina || 70) * 0.55 + strVal * 0.8 + agiVal * 0.8) / 4.1;
+  const mental = (s.iq * 1.15 + cltVal * 0.95 + cmpVal * 0.95 + wrkVal * 0.45) / 3.5;
+
   let physBonus = 0;
   if (phys && phys.height && phys.wingspan) {
     const b = POS_PHYS_BASE[phys.pos] || POS_PHYS_BASE.SF;
@@ -1312,7 +1320,7 @@ function calcOvr(s, phys) {
     const wtEdge = clampF((phys.weight - b.wAvg) * 0.06, -1.2, 1.8);
     physBonus = clampF(lenEdge + wtEdge, -3.5, 5.5);
   }
-  return clamp(off * 0.43 + def * 0.34 + ath * 0.23 + physBonus, 52, 99);
+  return clamp(off * 0.38 + def * 0.30 + ath * 0.19 + mental * 0.13 + physBonus, 45, 99);
 }
 
 function calcSalary(ovr, age, pot, awards = 0) {
@@ -1395,7 +1403,7 @@ function genStatCaps(stats, truePot, ovr, arch, unicornKey = '', age = 22) {
     ['play', 'iq']
   ];
   const bonusFocus = pick(focusGroups);
-  const allKeys = ['fin','mid','three','play','perDef','rimDef','reb','steal','size','ath','iq','stamina'];
+  const allKeys = ['fin','mid','three','play','perDef','rimDef','reb','steal','size','ath','stamina','strength','agility','iq','clutch','workEthic','composure'];
 
   allKeys.forEach(k => {
     const cur = Number.isFinite(s[k]) ? s[k] : 60;
@@ -1444,6 +1452,11 @@ function genPlayer(opts = {}) {
     stats[k] = clamp(v, 32, 97);
   });
   stats.stamina = clamp(targetOvr + (arch.hi.includes('stamina') ? 14 : rand(-5, 8)) - Math.max(0, age - 30) * 2, 48, 98);
+  stats.strength = clamp(targetOvr + (arch.hi.includes('size') || arch.hi.includes('fin') ? rand(4, 12) : rand(-6, 6)), 38, 97);
+  stats.agility = clamp(targetOvr + (arch.hi.includes('ath') || arch.hi.includes('perDef') ? rand(4, 12) : rand(-6, 6)) - Math.max(0, age - 31) * 2, 38, 97);
+  stats.clutch = clamp(targetOvr + (arch.badge === '關鍵先生' ? rand(8, 15) : rand(-6, 8)) + Math.min(6, Math.max(0, age - 23)), 40, 98);
+  stats.workEthic = clamp(62 + rand(-10, 24), 42, 96);
+  stats.composure = clamp(targetOvr + (arch.hi.includes('iq') || arch.hi.includes('play') ? rand(4, 11) : rand(-6, 7)) + Math.min(6, Math.max(0, age - 22)), 40, 97);
 
   let phys;
   if (unicornTpl) {
@@ -1516,6 +1529,14 @@ function genPlayer(opts = {}) {
 
 function sanitizePlayer(p) {
   if (!p) return;
+  if (p.stats) {
+    const s = p.stats;
+    if (!Number.isFinite(s.strength)) s.strength = Math.round(((s.size || 68) * 0.6 + (s.fin || 64) * 0.4));
+    if (!Number.isFinite(s.agility)) s.agility = Math.round(((s.ath || 64) * 0.6 + (s.perDef || 64) * 0.4));
+    if (!Number.isFinite(s.clutch)) s.clutch = Math.round(((s.iq || 64) * 0.55 + (s.mid || 64) * 0.45));
+    if (!Number.isFinite(s.workEthic)) s.workEthic = 65;
+    if (!Number.isFinite(s.composure)) s.composure = Math.round(((s.iq || 64) * 0.6 + (s.play || 64) * 0.4));
+  }
   if (!p.height || !p.weight || !p.wingspan) {
     const phys = genPhysicals(p.pos, null, null, (p.stats && p.stats.size) || 72);
     p.height = phys.height; p.weight = phys.weight; p.wingspan = phys.wingspan; p.physTrait = phys.physTrait;
@@ -4517,7 +4538,88 @@ function getStaff(role) {
   return { ...s, meta };
 }
 
-function hireStaffMember(staffId) {
+function confirmHireStaffModal(staffId) {
+  ensureStaffSystem();
+  const cand = (G.staffMarket || []).find(x => x.id === staffId);
+  if (!cand) return;
+  const user = getUserTeam();
+  const cur = G.staffRoster[cand.role];
+  const rMeta = STAFF_ROLES[cand.role];
+  const gmCand = getStaffGradeMeta(cand.rating);
+  const gmCur = cur ? getStaffGradeMeta(cur.rating) : null;
+  const diff = cur ? (cand.rating - cur.rating) : cand.rating;
+  const mktMult = (cand.rating >= 90 && user.market === '小市場') ? 1.25 : 1.0;
+  const signFee = Math.round(cand.salary * mktMult * 10) / 10;
+  const buyoutFee = cur ? Math.round(cur.salary * Math.max(0.5, (cur.years || 1) * 0.45) * 10) / 10 : 0;
+  const totalCost = Math.round((signFee + buyoutFee) * 10) / 10;
+  const canAfford = user.cash >= totalCost;
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div>
+        <div style="font-size:16px;font-weight:900">👔 確認${cur ? '更換' : '聘僱'} ${rMeta.name}</div>
+        <div style="font-size:11px;color:var(--muted)">請核對現任與候選職員資訊後再執行</div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">取消</button>
+    </div>
+
+    ${cur && diff < 0 ? `
+      <div style="padding:8px 10px;border-radius:10px;background:rgba(248,113,113,0.16);border:1px solid var(--red);margin-bottom:10px;font-size:11px;color:#fecaca">
+        ⚠️ <strong>降級提醒：</strong>候選人 <strong>${cand.name} (${cand.rating})</strong> 能力低於現任 <strong>${cur.name} (${cur.rating})</strong> 共 <strong>${Math.abs(diff)} 分</strong>，確定要更換嗎？
+      </div>
+    ` : ''}
+
+    <div class="grid-2" style="margin-bottom:10px">
+      <div class="card" style="padding:10px;margin-bottom:0;border-color:rgba(148,163,184,0.35)">
+        <div style="font-size:10px;color:var(--muted);margin-bottom:4px">目前任職</div>
+        ${cur ? `
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+            <span class="ovr-badge" style="min-width:30px;height:30px;font-size:12px;color:${gmCur.color};border-color:${gmCur.color}">${cur.grade}</span>
+            <div>
+              <div style="font-size:12px;font-weight:800">${cur.name}</div>
+              <div style="font-size:10px;color:var(--muted)">能力 ${cur.rating} • ${cur.age}歲</div>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#cbd5e1">
+            ${cur.trait ? `<span class="tag gold">${cur.trait}</span><br>` : ''}
+            年薪 $${cur.salary}M (${cur.years}年)<br>任務耗時 ×${gmCur.speedMult.toFixed(2)}
+          </div>
+        ` : `<div style="font-size:12px;color:var(--muted);padding:12px 0">目前從缺</div>`}
+      </div>
+
+      <div class="card" style="padding:10px;margin-bottom:0;border-color:${diff>=0?'rgba(52,211,153,0.6)':'rgba(248,113,113,0.6)'}">
+        <div style="font-size:10px;color:${diff>=0?'var(--green)':'var(--red)'};font-weight:800;margin-bottom:4px">
+          擬新聘 ${cur ? `(${diff>=0?'+'+diff:diff}分)` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+          <span class="ovr-badge" style="min-width:30px;height:30px;font-size:12px;color:${gmCand.color};border-color:${gmCand.color}">${cand.grade}</span>
+          <div>
+            <div style="font-size:12px;font-weight:800">${cand.name}</div>
+            <div style="font-size:10px;color:var(--muted)">能力 ${cand.rating} • ${cand.age}歲</div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#cbd5e1">
+          ${cand.trait ? `<span class="tag gold">${cand.trait}</span><br>` : ''}
+          年薪 $${signFee}M (${cand.years}年)<br>任務耗時 ×${gmCand.speedMult.toFixed(2)}
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:9px 10px;border-radius:10px;background:rgba(15,23,42,0.86);border:1px solid var(--border);margin-bottom:10px;font-size:11px;line-height:1.6">
+      • 首季簽約金：<strong>$${signFee}M</strong>${mktMult>1?' <span class="tag warn">小市場溢價25%</span>':''}<br>
+      ${cur ? `• 現任 (${cur.name}) 買斷違約金：<strong style="color:var(--red)">$${buyoutFee}M</strong>（離隊後將回到人才市場）<br>` : ''}
+      • 總計支出：<strong style="color:var(--gold);font-size:13px">$${totalCost}M</strong>（目前現金 $${user.cash}M → 餘額 <strong style="color:${canAfford?'var(--green)':'var(--red)'}">$${(user.cash - totalCost).toFixed(1)}M</strong>）
+    </div>
+
+    <div class="grid-2">
+      <button class="btn btn-sec" onclick="closeModal()">取消返回</button>
+      <button class="btn" ${!canAfford?'disabled':''} onclick="hireStaffMember('${cand.id}', true)">${canAfford ? (cur ? '✅ 確認更換聘僱' : '✅ 確認聘僱') : '現金不足'}</button>
+    </div>
+  `);
+}
+
+function hireStaffMember(staffId, confirmed = false) {
+  if (!confirmed) { confirmHireStaffModal(staffId); return; }
   ensureStaffSystem();
   const idx = G.staffMarket.findIndex(x => x.id === staffId);
   if (idx === -1) return;
@@ -4550,7 +4652,8 @@ function hireStaffMember(staffId) {
   syncLegacyStaffLevels();
 
   addNews('聯盟焦點', `👔 制服組補強！${user.name} 聘任 ${cand.grade} ${STAFF_ROLES[cand.role].name} ${cand.name}`,
-    `評分 ${cand.rating}${cand.trait ? ` • 特質：${cand.trait}` : ''} • 合約 ${cand.years}年 $${signFee}M/季`, 'user');
+    `取代 ${cur ? `${cur.name}(${cur.grade})` : '空缺'} • 評分 ${cand.rating}${cand.trait ? ` • 特質：${cand.trait}` : ''} • 合約 ${cand.years}年 $${signFee}M/季`, 'user');
+  closeModal();
   saveGame(); render();
 }
 
@@ -5809,6 +5912,135 @@ function renderGameChartsHtml(g, sumA, sumB) {
       </div>
     </div>
   `;
+}
+
+
+let gmAnalyticsTab = 'trad';
+
+function showGmSeasonAnalyticsModal(tab = null) {
+  if (tab) gmAnalyticsTab = tab;
+  if (!G) return;
+  const user = getUserTeam();
+  const ts = user.teamStats || { gp: 0, ptsFor: 0, ptsAg: 0, reb: 0, ast: 0, tpm: 0, tpa: 0 };
+  const gp = Math.max(1, ts.gp || (user.wins + user.losses));
+  const hasPlayed = (ts.gp || 0) > 0 || (user.wins + user.losses) > 0;
+  const ppg = hasPlayed ? (ts.ptsFor / gp).toFixed(1) : '-';
+  const oppg = hasPlayed ? (ts.ptsAg / gp).toFixed(1) : '-';
+  const net = hasPlayed ? ((ts.ptsFor - ts.ptsAg) / gp) : 0;
+  const rpg = hasPlayed ? (ts.reb / gp).toFixed(1) : '-';
+  const apg = hasPlayed ? (ts.ast / gp).toFixed(1) : '-';
+  const tpPct = ts.tpa > 0 ? ((ts.tpm / ts.tpa) * 100).toFixed(1) + '%' : '-';
+  const winPct = (user.wins + user.losses) > 0 ? ((user.wins / (user.wins + user.losses)) * 100).toFixed(1) + '%' : '-';
+
+  const rows = user.roster
+    .filter(p => !p.stashed && p.seasonStats && p.seasonStats.gp > 0)
+    .map(p => {
+      const s = p.seasonStats;
+      const g = Math.max(1, s.gp);
+      const adv = calcPlayerAdvanced(p);
+      const fgPct = s.fga > 0 ? (s.fgm / s.fga) * 100 : 0;
+      const tpP = s.tpa > 0 ? (s.tpm / s.tpa) * 100 : 0;
+      const ftPct = s.fta > 0 ? (s.ftm / s.fta) * 100 : 0;
+      const efg = s.fga > 0 ? ((s.fgm + 0.5 * (s.tpm || 0)) / s.fga) * 100 : 0;
+      return {
+        p, gp: s.gp, mpg: (s.min / g), ppg: adv.ppg, rpg: adv.rpg, apg: adv.apg,
+        spg: adv.spg, bpg: adv.bpg, tov: (s.tov || 0) / g,
+        fgPct, tpP, ftPct, efg, ts: adv.tsPct, per: adv.per, epm: adv.epm, lebron: adv.lebron
+      };
+    })
+    .sort((a, b) => gmAnalyticsTab === 'adv' ? (b.epm - a.epm) : (b.ppg - a.ppg));
+
+  const topScorer = [...rows].sort((a,b) => b.ppg - a.ppg)[0];
+  const topReb = [...rows].sort((a,b) => b.rpg - a.rpg)[0];
+  const topAst = [...rows].sort((a,b) => b.apg - a.apg)[0];
+  const topEpm = [...rows].sort((a,b) => b.epm - a.epm)[0];
+  const recent10 = (G.gameLogs || []).slice(0, 10);
+  const w10 = recent10.filter(x => x.win).length;
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <div style="font-size:16px;font-weight:900">📊 ${user.name} S${G.season} 賽季完整數據分析</div>
+        <div style="font-size:11px;color:var(--muted)">戰績 ${user.wins}-${user.losses} (勝率 ${winPct})${recent10.length?` • 近${recent10.length}戰 ${w10}勝${recent10.length-w10}敗`:''}</div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">關閉</button>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:8px">
+      <div class="stat-box"><div class="stat-lbl">場均得分</div><div class="stat-val" style="color:var(--gold)">${ppg}</div></div>
+      <div class="stat-box"><div class="stat-lbl">場均失分</div><div class="stat-val" style="color:var(--cyan)">${oppg}</div></div>
+      <div class="stat-box"><div class="stat-lbl">場均淨勝分</div><div class="stat-val" style="color:${net>=0?'var(--green)':'var(--red)'}">${hasPlayed?(net>=0?'+':'')+net.toFixed(1):'-'}</div></div>
+    </div>
+    <div class="grid-3" style="margin-bottom:10px">
+      <div class="stat-box"><div class="stat-lbl">場均籃板</div><div class="stat-val">${rpg}</div></div>
+      <div class="stat-box"><div class="stat-lbl">場均助攻</div><div class="stat-val">${apg}</div></div>
+      <div class="stat-box"><div class="stat-lbl">團隊三分</div><div class="stat-val">${tpPct}</div></div>
+    </div>
+
+    ${rows.length ? `
+      <div class="card" style="padding:9px;margin-bottom:10px">
+        <div style="font-size:11px;font-weight:800;color:var(--gold);margin-bottom:5px">👑 隊內各項數據領跑</div>
+        <div class="grid-2" style="font-size:11px;color:#e2e8f0">
+          <div>得分王：<strong>${topScorer.p.name}</strong> (${topScorer.ppg.toFixed(1)})</div>
+          <div>籃板王：<strong>${topReb.p.name}</strong> (${topReb.rpg.toFixed(1)})</div>
+          <div>助攻王：<strong>${topAst.p.name}</strong> (${topAst.apg.toFixed(1)})</div>
+          <div>影響力：<strong>${topEpm.p.name}</strong> (EPM ${topEpm.epm>=0?'+':''}${topEpm.epm.toFixed(1)})</div>
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-bottom:8px">
+        <button class="btn btn-sm ${gmAnalyticsTab==='trad'?'':'btn-sec'}" onclick="showGmSeasonAnalyticsModal('trad')">📋 球員傳統場均</button>
+        <button class="btn btn-sm ${gmAnalyticsTab==='adv'?'':'btn-sec'}" onclick="showGmSeasonAnalyticsModal('adv')">🧠 進階效率 (TS%/EPM/PER)</button>
+      </div>
+
+      <div class="tbl-wrap" style="margin-bottom:10px">
+        ${gmAnalyticsTab === 'trad' ? `
+          <table>
+            <tr><th>球員</th><th>場</th><th>分</th><th>籃</th><th>助</th><th>抄</th><th>阻</th><th>失</th><th>投籃%</th><th>三分%</th><th>罰球%</th></tr>
+            ${rows.map(r => `
+              <tr>
+                <td class="clickable" onclick="showPlayerModal('${r.p.id}')">${r.p.name} <span style="color:var(--muted)">(${r.p.pos})</span></td>
+                <td>${r.gp}</td>
+                <td><strong style="color:var(--gold)">${r.ppg.toFixed(1)}</strong></td>
+                <td>${r.rpg.toFixed(1)}</td><td>${r.apg.toFixed(1)}</td>
+                <td>${r.spg.toFixed(1)}</td><td>${r.bpg.toFixed(1)}</td><td>${r.tov.toFixed(1)}</td>
+                <td>${r.fgPct.toFixed(1)}%</td><td>${r.tpP.toFixed(1)}%</td><td>${r.ftPct.toFixed(1)}%</td>
+              </tr>
+            `).join('')}
+          </table>
+        ` : `
+          <table>
+            <tr><th>球員</th><th>時</th><th>EPM</th><th>LEBRON</th><th>PER</th><th>TS%</th><th>eFG%</th><th>得分</th></tr>
+            ${rows.map(r => `
+              <tr>
+                <td class="clickable" onclick="showPlayerModal('${r.p.id}')">${r.p.name} <span style="color:var(--muted)">(${r.p.pos})</span></td>
+                <td>${r.mpg.toFixed(1)}</td>
+                <td style="color:${r.epm>=2?'var(--gold)':r.epm>=0?'var(--green)':'var(--red)'}"><strong>${r.epm>=0?'+':''}${r.epm.toFixed(1)}</strong></td>
+                <td>${r.lebron>=0?'+':''}${r.lebron.toFixed(1)}</td>
+                <td>${r.per.toFixed(1)}</td>
+                <td style="color:${r.ts>=60?'var(--green)':'#e2e8f0'}">${r.ts.toFixed(1)}%</td>
+                <td>${r.efg.toFixed(1)}%</td>
+                <td>${r.ppg.toFixed(1)}</td>
+              </tr>
+            `).join('')}
+          </table>
+        `}
+      </div>
+    ` : `<div style="text-align:center;color:var(--muted);padding:16px;font-size:12px">本季尚未進行任何正式比賽，完成比賽後即可檢視完整球隊與球員數據分析！</div>`}
+
+    ${recent10.length ? `
+      <div class="card" style="padding:9px;margin-bottom:0">
+        <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:5px">📅 近期比賽 Box Score 快捷（點選檢視單場）</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          ${recent10.map(g => `
+            <button class="btn btn-sec btn-xs" style="border-color:${g.win?'rgba(52,211,153,0.45)':'rgba(248,113,113,0.45)'}" onclick="showBoxScoreModal('${g.id}')">
+              G${g.gameNum} ${g.win?'勝':'負'} ${g.scoreA}-${g.scoreB} ${g.oppName.slice(0,3)}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+  `);
 }
 
 function showBoxScoreModal(logId) {
@@ -7495,10 +7727,10 @@ function renderPlayerRadarSvg(s, caps) {
   const axes = [
     ['終結', s.fin, caps.fin ?? s.fin],
     ['投射', Math.round((s.three * 0.65 + s.mid * 0.35)), Math.round(((caps.three ?? s.three) * 0.65 + (caps.mid ?? s.mid) * 0.35))],
-    ['組織', Math.round((s.play * 0.65 + s.iq * 0.35)), Math.round(((caps.play ?? s.play) * 0.65 + (caps.iq ?? s.iq) * 0.35))],
+    ['組織心智', Math.round((s.play * 0.5 + s.iq * 0.25 + (s.composure ?? s.iq) * 0.25)), Math.round(((caps.play ?? s.play) * 0.5 + (caps.iq ?? s.iq) * 0.25 + (caps.composure ?? caps.iq ?? s.iq) * 0.25))],
     ['外防', Math.round((s.perDef * 0.65 + s.steal * 0.35)), Math.round(((caps.perDef ?? s.perDef) * 0.65 + (caps.steal ?? s.steal) * 0.35))],
     ['護框板', Math.round((s.rimDef * 0.5 + s.reb * 0.5)), Math.round(((caps.rimDef ?? s.rimDef) * 0.5 + (caps.reb ?? s.reb) * 0.5))],
-    ['體能', Math.round((s.ath * 0.6 + s.stamina * 0.4)), Math.round(((caps.ath ?? s.ath) * 0.6 + (caps.stamina ?? s.stamina) * 0.4))]
+    ['體能對抗', Math.round((s.ath * 0.4 + s.stamina * 0.2 + (s.strength ?? s.size) * 0.2 + (s.agility ?? s.ath) * 0.2)), Math.round(((caps.ath ?? s.ath) * 0.4 + (caps.stamina ?? s.stamina) * 0.2 + (caps.strength ?? caps.size ?? s.size) * 0.2 + (caps.agility ?? caps.ath ?? s.ath) * 0.2))]
   ];
   const cx = 110, cy = 84, R = 58;
   const pt = (idx, val) => {
@@ -7553,7 +7785,8 @@ function showPlayerModal(pid) {
   const statList = [
     ['近框終結', s.fin, fogCap('fin', s.fin)], ['中距離', s.mid, fogCap('mid', s.mid)], ['三分外線', s.three, fogCap('three', s.three)], ['組織控場', s.play, fogCap('play', s.play)],
     ['外線單防', s.perDef, fogCap('perDef', s.perDef)], ['禁區護框', s.rimDef, fogCap('rimDef', s.rimDef)], ['籃板拚搶', s.reb, fogCap('reb', s.reb)], ['抄截干擾', s.steal, fogCap('steal', s.steal)],
-    ['身材天賦', s.size, s.size], ['體能爆發', s.ath, fogCap('ath', s.ath)], ['籃球智商', s.iq, fogCap('iq', s.iq)], ['體力續航', s.stamina, fogCap('stamina', s.stamina)]
+    ['身材天賦', s.size, s.size], ['體能爆發', s.ath, fogCap('ath', s.ath)], ['體力續航', s.stamina, fogCap('stamina', s.stamina)], ['核心對抗', s.strength ?? s.size, fogCap('strength', s.strength ?? s.size)],
+    ['協調敏捷', s.agility ?? s.ath, fogCap('agility', s.agility ?? s.ath)], ['籃球智商', s.iq, fogCap('iq', s.iq)], ['大心臟抗壓', s.clutch ?? s.iq, fogCap('clutch', s.clutch ?? s.iq)], ['冷靜專注', s.composure ?? s.iq, fogCap('composure', s.composure ?? s.iq)]
   ];
   const barColor = v => v >= 85 ? 'var(--gold)' : v >= 75 ? 'var(--cyan)' : v >= 60 ? '#64748b' : 'var(--red)';
   const ag = (G ? G.agents : AGENTS).find(a => a.id === p.agentId);
@@ -7817,7 +8050,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 16.4 創隊</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 16.6 創隊</div>
         <div style="display:flex;align-items:center;gap:5px">
           ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M/$${cap}M</span>` : `<span class="pill gold">夢幻選秀</span>`}
           <button class="btn btn-sec btn-xs" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff" onclick="switchAppMode('career')">🌟 球員生涯</button>
@@ -9396,6 +9629,8 @@ function deployLegacyToGm(legacyId, dest = 'loyalty') {
   if (dest === 'loyalty') {
     const maxR = G.phase === 'offseason' ? MAX_CAMP_ROSTER : MAX_REGULAR_ROSTER;
     const activeCnt = user.roster.filter(p => !p.stashed).length;
+    const activeLegacyCnt = user.roster.filter(p => !p.stashed && p.isLegacyCareer).length;
+    if (activeLegacyCnt >= 2) return alert('⚖️ 為維持聯盟競爭平衡，每支球隊陣中最多同時登錄 2 名自培傳奇球星（可先透過自由市場或選秀投入聯盟，或調整現有名單）。');
     if (activeCnt >= maxR) return alert(`一軍名單已達 ${maxR} 人上限，請先至「陣容 → 花名冊」裁員後再徵召！`);
     const gmP = buildGmPlayerFromLegacy(lp, 'loyalty');
     resetNewcomerTacticFam(gmP);
@@ -9494,8 +9729,13 @@ function renderLegacyPoolTabInGm() {
 // =========================================================================
 
 function startNewCareerIdle() {
-  const arch = ARCHETYPES.find(a => a.name === UI.careerCreateArch) || ARCHETYPES[0];
-  const pos = UI.careerCreatePos || pick(arch.pos);
+  const roll = ensureCareerRpgRoll();
+  const remPts = getCareerRpgTotalPoints(roll) - getCareerRpgSpentPoints(roll);
+  if (remPts > 0) {
+    if (!confirm(`你還有 ${remPts} 點天賦點數尚未分配，確定要直接開始生涯嗎？（建議先配完點數以發揮最大戰力）`)) return;
+  }
+
+  const pos = UI.careerCreatePos || 'PG';
   const isLottery = UI.careerCreateOrigin === 'lottery';
   const useBonus = UI.careerCreateUseLegacy && LEGACY.legacyPoints >= 10;
 
@@ -9504,24 +9744,23 @@ function startNewCareerIdle() {
     saveLegacyPool();
   }
 
-  const baseOvr = (isLottery ? 72 : 66) + (useBonus ? 3 : 0);
-  const truePot = clamp((isLottery ? rand(91, 96) : rand(87, 94)) + (useBonus ? 2 : 0), 86, 98);
+  const prev = buildCareerPreviewStatsAndPhys(roll);
+  const arch = prev.arch;
+  const truePot = clamp(roll.truePot + (useBonus ? 2 : 0), Math.max(82, prev.ovr + 18), 98);
   const p = genPlayer({
-    pos, arch, age: 19, targetOvr: baseOvr, truePot, isRookie: true
+    pos, arch, age: 19, targetOvr: prev.ovr, truePot, isRookie: true
   });
   p.name = (UI.careerCreateName || '').trim() || p.name;
-
-  // 依玩家選擇的體型微調
-  if (UI.careerCreateBody === 'tall') { p.height += 5; p.wingspan += 8; p.stats.rimDef = clamp(p.stats.rimDef + 4, 35, 95); }
-  else if (UI.careerCreateBody === 'tank') { p.weight += 9; p.stats.fin = clamp(p.stats.fin + 4, 35, 95); p.stats.reb = clamp(p.stats.reb + 4, 35, 95); }
-  else if (UI.careerCreateBody === 'agile') { p.weight = Math.max(76, p.weight - 5); p.stats.ath = clamp(p.stats.ath + 5, 35, 95); p.stats.steal = clamp(p.stats.steal + 4, 35, 95); }
-  p.stats.size = calcSizeStatFromPhys(p.pos, p.height, p.weight, p.wingspan);
-  p.ovr = calcOvr(p.stats, p);
-  p.secPos = computeSecondaryPositions(p.pos, p.height, p.weight, p.wingspan, p.stats, p.ovr, false);
+  p.height = prev.height;
+  p.weight = prev.weight;
+  p.wingspan = prev.wingspan;
+  p.physTrait = getPhysTrait(pos, p.height, p.weight, p.wingspan);
+  p.stats = { ...prev.stats };
+  p.ovr = prev.ovr;
+  p.secPos = [...prev.secPos];
   p.statCaps = genStatCaps(p.stats, truePot, p.ovr, arch, '', 19);
   p.specialTraits = [];
   if (useBonus) {
-    // 世代傳承開局隨機贈送 1 項位置對應青特
     const starterBlue = pos === 'PG' ? 'blue_floor_general' : pos === 'C' ? 'blue_rim_protector' : 'blue_catch_shoot';
     grantPlayerSpecialTrait(p, starterBlue);
   }
@@ -9535,22 +9774,23 @@ function startNewCareerIdle() {
     player: p,
     peakOvr: p.ovr,
     peakStats: { ...p.stats },
-    originLabel: isLottery ? '樂透高順位新秀' : '落選草根逆襲',
+    originLabel: isLottery ? '主聯盟潛力新秀' : '次級聯賽落選新秀',
+    rootBoneLabel: `${roll.grade}級・${roll.label}`,
     legacyBoostActive: useBonus,
     tier: isLottery ? 1 : 2,
     teamName: startTeam.name,
     teamAbbr: startTeam.abbr,
     teamColor: startTeam.color,
     teamStrength: isLottery ? rand(73, 81) : rand(66, 73),
-    salary: isLottery ? 5.2 : 1.6,
+    salary: isLottery ? 2.4 : 1.1,
     yearsLeft: isLottery ? 3 : 2,
     season: 1,
     gameNum: 0,
     teamWins: 0,
     teamLosses: 0,
-    cash: isLottery ? 4.0 : 1.5,
-    fans: isLottery ? 18 : 6,
-    endorsementPerGame: isLottery ? 0.04 : 0.01,
+    cash: isLottery ? 2.5 : 1.0,
+    fans: isLottery ? 12 : 4,
+    endorsementPerGame: isLottery ? 0.025 : 0.008,
     fatigue: 8,
     injury: 0,
     explorePoints: 2,
@@ -9558,8 +9798,8 @@ function startNewCareerIdle() {
     timeSettings: { ...DEFAULT_CAREER_TIME_SETTINGS },
     lastTickTs: now,
     gameTimerAccMs: 0,
-    schedule: { off: 35, def: 25, iq: 15, rest: 25 },
-    xp: { off: 0, def: 0, iq: 0 },
+    schedule: { off: 25, def: 20, phys: 15, iq: 15, rest: 25 },
+    xp: { off: 0, def: 0, phys: 0, iq: 0 },
     gymLv: 1,
     crew: {
       shootCoach: genStaffMember('trainer', 60, 68),
@@ -9571,16 +9811,18 @@ function startNewCareerIdle() {
       genStaffMember('medical', 66, 82), genStaffMember('medical', 83, 98),
       genStaffMember('pr', 66, 82),      genStaffMember('pr', 83, 98)
     ],
-    seasonStats: { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, min: 0, epmSum: 0 },
-    careerTotals: { seasons: 0, gp: 0, pts: 0, reb: 0, ast: 0, titles: 0, mvps: 0, dpoys: 0, roys: 0, fmvps: 0, allLeague: 0 },
+    seasonStats: emptyCareerSeasonStats(),
+    gameLogs: [], lastBox: null, traitProgress: {}, seasonStartOvr: p.ovr, seasonAttrUps: 0, campUsedSeason: 0, brandLv: 0,
+    careerTotals: { seasons: 0, gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, dd: 0, td: 0, titles: 0, mvps: 0, dpoys: 0, roys: 0, fmvps: 0, allLeague: 0 },
     phase: 'regular', // 'regular' | 'offseason_fa' | 'retired'
     pendingEvent: null,
     faOffers: [],
     archivedToLegacy: false,
-    logs: [`🏀 生涯啟程！以「${isLottery ? '樂透新秀' : '落選草根'}」身分加盟 ${startTeam.name}！`],
+    logs: [`🏀 生涯啟程！【${roll.grade}級・${roll.label}】${p.name} (開局 OVR ${p.ovr} / 潛力 ${truePot}) 加盟 ${startTeam.name}，從底層苦練開始！`],
     history: []
   };
 
+  UI.careerRpgRoll = null;
   careerOfflineSummary = null;
   saveCareerSave();
   render();
@@ -9601,51 +9843,135 @@ function updateCareerPeak() {
   }
 }
 
-function applyCareerTrainingMs(ms, summary = null) {
+function getCareerAttrXpCost(val) {
+  if (val < 70) return 100;
+  if (val < 80) return 180;
+  if (val < 85) return 320;
+  if (val < 90) return 550;
+  if (val < 95) return 950;
+  return 1600;
+}
+
+function emptyCareerSeasonStats() {
+  return {
+    gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0, pf: 0,
+    fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, min: 0, pmSum: 0, epmSum: 0,
+    dd: 0, td: 0,
+    highs: { pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tpm: 0 }
+  };
+}
+
+function ensureCareerStatsShape() {
+  if (!C) return;
+  const baseSS = emptyCareerSeasonStats();
+  C.seasonStats = { ...baseSS, ...(C.seasonStats || {}) };
+  C.seasonStats.highs = { ...baseSS.highs, ...(C.seasonStats.highs || {}) };
+  C.careerTotals = {
+    seasons: 0, gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, tov: 0,
+    fgm: 0, fga: 0, tpm: 0, tpa: 0, ftm: 0, fta: 0, dd: 0, td: 0,
+    titles: 0, mvps: 0, dpoys: 0, roys: 0, fmvps: 0, allLeague: 0,
+    ...(C.careerTotals || {})
+  };
+  if (!Array.isArray(C.gameLogs)) C.gameLogs = [];
+  if (C.lastBox === undefined) C.lastBox = C.gameLogs[0] || null;
+  if (!C.traitProgress || typeof C.traitProgress !== 'object') C.traitProgress = {};
+  if (!Number.isFinite(C.seasonStartOvr)) C.seasonStartOvr = C.player?.ovr || 70;
+  if (!Number.isFinite(C.seasonAttrUps)) C.seasonAttrUps = 0;
+  if (!Number.isFinite(C.campUsedSeason)) C.campUsedSeason = 0;
+  if (!Number.isFinite(C.brandLv)) C.brandLv = 0;
+  // 相容舊存檔補齊 4 項細分體能/心智屬性與第 4 條體能訓練軌道
+  const s = C.player?.stats;
+  if (s) {
+    if (!Number.isFinite(s.strength)) s.strength = Math.round(((s.size || 68) * 0.6 + (s.fin || 64) * 0.4));
+    if (!Number.isFinite(s.agility)) s.agility = Math.round(((s.ath || 64) * 0.6 + (s.perDef || 64) * 0.4));
+    if (!Number.isFinite(s.clutch)) s.clutch = Math.round(((s.iq || 64) * 0.55 + (s.mid || 64) * 0.45));
+    if (!Number.isFinite(s.workEthic)) s.workEthic = 65;
+    if (!Number.isFinite(s.composure)) s.composure = Math.round(((s.iq || 64) * 0.6 + (s.play || 64) * 0.4));
+    if (C.player.statCaps) {
+      ['strength','agility','clutch','workEthic','composure'].forEach(k => {
+        if (!Number.isFinite(C.player.statCaps[k])) C.player.statCaps[k] = clamp(Math.max(s[k] + 8, (C.player.truePot || 88) - 2), s[k], 98);
+      });
+    }
+  }
+  if (!C.xp) C.xp = { off: 0, def: 0, phys: 0, iq: 0 };
+  if (!Number.isFinite(C.xp.phys)) C.xp.phys = 0;
+  if (!C.schedule) C.schedule = { off: 25, def: 20, phys: 15, iq: 15, rest: 25 };
+  if (!Number.isFinite(C.schedule.phys)) {
+    const takeOff = Math.min(8, Math.floor((C.schedule.off || 30) * 0.25));
+    const takeDef = Math.min(7, Math.floor((C.schedule.def || 25) * 0.25));
+    C.schedule.off = (C.schedule.off || 30) - takeOff;
+    C.schedule.def = (C.schedule.def || 25) - takeDef;
+    C.schedule.phys = takeOff + takeDef;
+  }
+}
+
+function getCareerCrewAnnualCost(staff) {
+  if (!staff || (staff.rating || 64) <= 68) return 0; // 基礎初始幕僚免續約費
+  return Math.max(0.5, Math.round(staff.salary * 0.55 * 10) / 10);
+}
+
+function applyCareerTrainingMs(ms, summary = null, opts = {}) {
   if (!C || C.phase === 'retired' || ms <= 0) return;
+  ensureCareerStatsShape();
   const ts = ensureCareerTimeSettings();
-  const hrs = (ms / 3600000) * ts.timeScale * ts.trainRateMult;
+  const scaleUsed = opts.ignoreTimeScale ? 1.0 : ts.timeScale;
+  const hrs = (ms / 3600000) * scaleUsed * (opts.ignoreTimeScale ? 1.0 : ts.trainRateMult);
   const gymMult = (CAREER_GYM_LEVELS.find(g => g.lv === C.gymLv) || CAREER_GYM_LEVELS[0]).mult;
-  const legacyMult = C.legacyBoostActive ? 1.25 : 1.0;
+  const legacyMult = C.legacyBoostActive ? 1.15 : 1.0;
   const scMult = getStaffGradeMeta(C.crew.shootCoach?.rating || 64).mult;
   const phMult = getStaffGradeMeta(C.crew.physio?.rating || 64).mult;
-  const ageFactor = C.player.age <= 25 ? 1.15 : C.player.age <= 30 ? 0.85 : 0.45;
+  const ageFactor = C.player.age <= 24 ? 1.10 : C.player.age <= 29 ? 0.85 : C.player.age <= 32 ? 0.55 : 0.30;
+  const fatTrainMult = C.fatigue >= 80 ? 0.50 : C.fatigue >= 65 ? 0.72 : C.fatigue >= 50 ? 0.88 : 1.0;
   const trEff = calcCareerTraitEffects(C.player);
-  const rateBase = 120 * gymMult * legacyMult * ageFactor * trEff.trainMult;
 
-  const sch = C.schedule || { off: 35, def: 25, iq: 15, rest: 25 };
-  C.xp.off += hrs * rateBase * (sch.off / 100) * scMult;
-  C.xp.def += hrs * rateBase * (sch.def / 100) * phMult;
-  C.xp.iq  += hrs * rateBase * (sch.iq  / 100) * ((scMult + phMult) / 2);
+  // 16.6 自律苦練（workEthic）提供最高 +25% 訓練轉化加成，搭配中速成長基準（5～7 季從低開局練成巨星）
+  const workEthicMult = 1 + clampF(((C.player.stats.workEthic || 60) - 50) * 0.005, -0.05, 0.25);
+  const rateBase = 44 * gymMult * legacyMult * ageFactor * fatTrainMult * workEthicMult * trEff.trainMult;
 
-  // 恢復睡眠降低疲勞，訓練過重略增疲勞
-  const restDelta = hrs * (sch.rest * 0.48 * phMult - (100 - sch.rest) * 0.14);
+  const sch = C.schedule || { off: 25, def: 20, phys: 15, iq: 15, rest: 25 };
+  C.xp.off  += hrs * rateBase * ((sch.off  || 0) / 100) * scMult;
+  C.xp.def  += hrs * rateBase * ((sch.def  || 0) / 100) * phMult;
+  C.xp.phys += hrs * rateBase * ((sch.phys || 0) / 100) * phMult;
+  C.xp.iq   += hrs * rateBase * ((sch.iq   || 0) / 100) * ((scMult + phMult) / 2);
+
+  // 疲勞與課表真實取捨：睡眠配比 <30% 在高強度特訓下會累積疲勞，需要動態調整
+  const restDelta = hrs * (sch.rest * 0.30 * phMult - (100 - sch.rest) * 0.18);
   C.fatigue = clamp(C.fatigue - restDelta, 0, 100);
 
   const buckets = [
-    { key: 'off', stats: ['three', 'mid', 'fin'], breakBonus: scMult >= 1.3 ? 0.35 : 0.15 },
-    { key: 'def', stats: ['perDef', 'rimDef', 'reb', 'steal', 'ath'], breakBonus: phMult >= 1.3 ? 0.30 : 0.12 },
-    { key: 'iq',  stats: ['play', 'iq', 'stamina'], breakBonus: 0.18 }
+    { key: 'off',  stats: ['three', 'mid', 'fin', 'play'], breakBonus: scMult >= 1.3 ? 0.08 : 0.04 },
+    { key: 'def',  stats: ['perDef', 'rimDef', 'reb', 'steal'], breakBonus: phMult >= 1.3 ? 0.07 : 0.035 },
+    { key: 'phys', stats: ['ath', 'stamina', 'strength', 'agility'], breakBonus: phMult >= 1.3 ? 0.06 : 0.03 },
+    { key: 'iq',   stats: ['iq', 'clutch', 'workEthic', 'composure'], breakBonus: 0.05 }
   ];
 
   const caps = C.player.statCaps || {};
   let totalUp = 0;
   buckets.forEach(b => {
     let safety = 0;
-    while (C.xp[b.key] >= 100 && safety < 80) {
+    while (safety < 40) {
       safety++;
-      C.xp[b.key] -= 100;
       const cands = b.stats.filter(k => C.player.stats[k] < (caps[k] ?? 96));
-      let chosen = cands.length ? pick(cands) : pick(b.stats);
+      // 優先挑選尚未滿額且最接近升級的項目；若皆達上限才檢定突破
+      let chosen = cands.length ? cands[Math.floor(Math.random() * cands.length)] : pick(b.stats);
+      let curVal = C.player.stats[chosen];
       let capVal = caps[chosen] ?? 96;
-      if (C.player.stats[chosen] >= capVal) {
+
+      // 單季成長軟上限係數：單季前 16 點正常消耗，17~24 點 1.65x，25 點以上 2.8x
+      const softMult = C.seasonAttrUps >= 32 ? 2.6 : C.seasonAttrUps >= 22 ? 1.55 : 1.0;
+      const needXp = Math.round(getCareerAttrXpCost(curVal) * softMult);
+      if (C.xp[b.key] < needXp) break;
+
+      C.xp[b.key] -= needXp;
+      if (curVal >= capVal) {
         if (Math.random() < b.breakBonus && capVal < 98) {
           capVal++; C.player.statCaps[chosen] = capVal;
         } else {
           continue;
         }
       }
-      C.player.stats[chosen] = clamp(C.player.stats[chosen] + 1, 35, capVal);
+      C.player.stats[chosen] = clamp(curVal + 1, 35, capVal);
+      C.seasonAttrUps++;
       totalUp++;
     }
   });
@@ -9657,17 +9983,63 @@ function applyCareerTrainingMs(ms, summary = null) {
     updateCareerPeak();
     if (summary) summary.attrUps += totalUp;
     if (C.player.ovr > oldOvr) {
-      C.logs.unshift(`📈 離線特訓見效！總評升至 OVR ${C.player.ovr} (+${C.player.ovr - oldOvr})`);
+      C.logs.unshift(`📈 紮實苦練見效！總評升至 OVR ${C.player.ovr} (+${C.player.ovr - oldOvr})`);
     }
   }
 }
 
+function recordCareerBoxScoreAndStats(boxObj) {
+  ensureCareerStatsShape();
+  const ss = C.seasonStats;
+  const ct = C.careerTotals;
+  ss.gp++;
+  ss.pts += boxObj.pts; ss.reb += boxObj.reb; ss.ast += boxObj.ast;
+  ss.stl += boxObj.stl; ss.blk += boxObj.blk; ss.tov += boxObj.tov; ss.pf += boxObj.pf;
+  ss.fgm += boxObj.fgm; ss.fga += boxObj.fga; ss.tpm += boxObj.tpm; ss.tpa += boxObj.tpa;
+  ss.ftm += boxObj.ftm; ss.fta += boxObj.fta; ss.min += boxObj.min;
+  ss.pmSum += boxObj.pm; ss.epmSum += boxObj.epm;
+
+  const dblCats = [boxObj.pts, boxObj.reb, boxObj.ast, boxObj.stl, boxObj.blk].filter(v => v >= 10).length;
+  if (dblCats >= 3) { ss.td++; ct.td++; }
+  else if (dblCats >= 2) { ss.dd++; ct.dd++; }
+
+  ['pts','reb','ast','stl','blk','tpm'].forEach(k => {
+    if ((boxObj[k] || 0) > (ss.highs[k] || 0)) ss.highs[k] = boxObj[k];
+  });
+
+  ct.gp++; ct.pts += boxObj.pts; ct.reb += boxObj.reb; ct.ast += boxObj.ast;
+  ct.stl += boxObj.stl; ct.blk += boxObj.blk; ct.tov += boxObj.tov;
+  ct.fgm += boxObj.fgm; ct.fga += boxObj.fga; ct.tpm += boxObj.tpm; ct.tpa += boxObj.tpa;
+  ct.ftm += boxObj.ftm; ct.fta += boxObj.fta;
+
+  C.lastBox = boxObj;
+  C.gameLogs.unshift(boxObj);
+  if (C.gameLogs.length > 30) C.gameLogs.length = 30;
+}
+
+function splitTotalIntoQuarters(total) {
+  const base = Math.floor(total / 4);
+  const q = [base, base, base, base];
+  let rem = total - base * 4;
+  for (let i = 0; i < 4; i++) {
+    const d = rand(-5, 5);
+    q[i] = Math.max(14, q[i] + d);
+  }
+  const curSum = q.reduce((a, b) => a + b, 0);
+  q[3] = Math.max(14, q[3] + (total - curSum));
+  return q;
+}
+
 function simOneCareerGame(summary = null) {
   if (!C || C.phase !== 'regular') return false;
+  ensureCareerStatsShape();
   const p = C.player;
   const role = getCareerRole(p.ovr);
   const phMeta = getStaffGradeMeta(C.crew.physio?.rating || 64);
   const agMeta = getStaffGradeMeta(C.crew.agent?.rating || 64);
+
+  const oppPool = (C.tier === 1 ? AI_TEAMS_T1 : AI_TEAMS_T2).filter(t => t.name !== C.teamName);
+  const opp = pick(oppPool.length ? oppPool : AI_TEAMS_T1);
 
   // 傷病處理
   if (C.injury > 0) {
@@ -9681,66 +10053,119 @@ function simOneCareerGame(summary = null) {
   }
 
   const mpg = role.mpg;
-  const fatPenalty = C.fatigue >= 75 ? 0.86 : C.fatigue >= 55 ? 0.94 : 1.0;
+  // 16.5 疲勞實質影響比賽命中與輸出
+  const fatPenalty = C.fatigue >= 80 ? 0.78 : C.fatigue >= 65 ? 0.87 : C.fatigue >= 50 ? 0.94 : 1.0;
   const eff = (mpg / 36) * role.usageMult * fatPenalty;
 
   const trEff = calcCareerTraitEffects(p);
   const moodyPenalty = ensurePlayerSpecialTraits(p).includes('red_moody') && (C.fatigue > 55 || C.teamLosses > C.teamWins) ? 0.92 : 1.0;
-  const offSkill = (p.stats.fin * 1.1 + p.stats.mid * 0.9 + p.stats.three * 1.2) / 3.2;
+  const offSkill = (p.stats.fin * 1.0 + p.stats.mid * 0.85 + p.stats.three * 1.1 + (p.stats.agility || 60) * 0.25 + (p.stats.composure || 60) * 0.2) / 3.4;
   const pts = Math.max(2, Math.round((offSkill * 0.28 + gaussNoise(4.2)) * eff * trEff.ptsMult * moodyPenalty * (C.tier === 2 ? 1.12 : 1.0)));
+
+  // 生成符合真實投籃結構的單場 Box Score (FG / 3P / FT / TOV / PF / +/-)
+  const threeShare = clampF((p.stats.three - 45) / 110, 0.05, 0.55);
+  const tpPctTrue = clampF((0.26 + (p.stats.three - 55) * 0.0042) * fatPenalty, 0.20, 0.48);
+  const fg2PctTrue = clampF((0.41 + ((p.stats.fin + p.stats.mid) / 2 - 55) * 0.0045) * fatPenalty, 0.34, 0.64);
+  const ftPctTrue = clampF(0.66 + (p.stats.mid * 0.5 + p.stats.three * 0.5 - 55) * 0.0055, 0.58, 0.93);
+
+  const ftPtsTarget = Math.round(pts * clampF(0.14 + (p.stats.fin - 60) * 0.002, 0.08, 0.28));
+  const ftm = Math.min(pts, Math.max(0, ftPtsTarget));
+  const fta = ftm > 0 ? Math.max(ftm, Math.round(ftm / ftPctTrue)) : (Math.random() < 0.25 ? 2 : 0);
+  const remPts = Math.max(0, pts - ftm);
+  const tpm = Math.min(Math.floor(remPts / 3), Math.max(0, Math.round((remPts * threeShare) / 3)));
+  const fg2m = Math.max(0, Math.round((remPts - tpm * 3) / 2));
+  const finalPts = fg2m * 2 + tpm * 3 + ftm;
+
+  const tpa = tpm > 0 ? Math.max(tpm, Math.round(tpm / clampF(tpPctTrue + gaussNoise(0.08), 0.16, 0.62))) : (threeShare > 0.2 && Math.random() < 0.6 ? rand(1, 3) : 0);
+  const fg2a = fg2m > 0 ? Math.max(fg2m, Math.round(fg2m / clampF(fg2PctTrue + gaussNoise(0.09), 0.28, 0.72))) : rand(1, 2);
+  const fgm = fg2m + tpm;
+  const fga = fg2a + tpa;
+
   const posReb = POS_REB_MULT[p.pos] || 1.0;
-  const reb = Math.max(0, Math.round((p.stats.reb * 0.085 * posReb * trEff.rebMult + gaussNoise(1.6)) * (mpg / 32)));
+  const rebEff = p.stats.reb * 0.8 + (p.stats.strength || p.stats.size || 65) * 0.2;
+  const reb = Math.max(0, Math.round((rebEff * 0.085 * posReb * trEff.rebMult + gaussNoise(1.6)) * (mpg / 32)));
   const posAst = POS_AST_MULT[p.pos] || 0.9;
   const ast = Math.max(0, Math.round((p.stats.play * 0.062 * posAst * trEff.astMult + gaussNoise(1.5)) * (mpg / 32)));
-  const stl = Math.max(0, Math.round((p.stats.steal / 78) * 1.15 * trEff.stlMult * (mpg / 34) + (Math.random() < 0.35 ? 1 : 0) - 0.3));
+  const stl = Math.max(0, Math.round(((p.stats.steal * 0.8 + (p.stats.agility || 65) * 0.2) / 78) * 1.15 * trEff.stlMult * (mpg / 34) + (Math.random() < 0.35 ? 1 : 0) - 0.3));
   const blk = Math.max(0, Math.round((p.stats.rimDef / 78) * (p.pos==='C'?1.7:p.pos==='PF'?1.1:0.35) * trEff.blkMult * (mpg / 34) + (Math.random() < 0.25 ? 1 : 0) - 0.25));
-  const epmGame = clampF((pts - 14) * 0.16 + (reb - 5) * 0.14 + (ast - 3.5) * 0.22 + (stl + blk) * 0.45 + (p.ovr - 76) * 0.14 + trEff.epmAdd, -4.5, 10.5);
+  const mentalCtrl = (p.stats.iq * 0.6 + (p.stats.composure || p.stats.iq) * 0.4) - 65;
+  const tov = Math.max(0, Math.round((1.2 + (fga * 0.09) + (ast * 0.16) - mentalCtrl * 0.025 + gaussNoise(0.8)) * (mpg / 34)));
+  const pf = clamp(Math.round(1.6 + (mpg / 18) - (p.stats.iq - 70) * 0.02 + gaussNoise(1.0)), 0, 5);
+
+  const epmGame = clampF((finalPts - 14) * 0.16 + (reb - 5) * 0.14 + (ast - 3.5) * 0.22 + (stl + blk) * 0.45 - tov * 0.25 + (p.ovr - 76) * 0.12 + trEff.epmAdd, -4.5, 10.5);
 
   const myImpact = (p.ovr - 74) * (mpg / 48) * 0.55 + epmGame * 0.35;
   const winProb = clampF(0.46 + (C.teamStrength + trEff.teamStrAdd - 76) * 0.025 + myImpact * 0.032, 0.18, 0.85);
   const won = Math.random() < winProb;
 
+  const baseScore = rand(96, 118);
+  const margin = rand(2, 16);
+  const myScore = won ? baseScore + margin : baseScore;
+  const oppScore = won ? baseScore : baseScore + margin;
+  const pm = Math.round((won ? margin : -margin) * (mpg / 44) + gaussNoise(3.5));
+
+  const gradeScoreEst = clamp(Math.round(66 + epmGame * 4.5 + (won ? 5 : -3)), 35, 98);
+  const gradeMeta = getCareerGradeMeta(gradeScoreEst);
+
   if (won) C.teamWins++; else C.teamLosses++;
   C.gameNum++;
 
-  const ss = C.seasonStats;
-  ss.gp++; ss.pts += pts; ss.reb += reb; ss.ast += ast; ss.stl += stl; ss.blk += blk; ss.min += mpg; ss.epmSum += epmGame;
-  C.careerTotals.gp++; C.careerTotals.pts += pts; C.careerTotals.reb += reb; C.careerTotals.ast += ast;
+  const boxObj = {
+    id: `cbox_${C.season}_${C.gameNum}_${Date.now().toString(36).slice(-3)}`,
+    season: C.season,
+    gameNum: C.gameNum,
+    mode: 'sim',
+    won,
+    myTeamName: C.teamName, myTeamAbbr: C.teamAbbr, myTeamColor: C.teamColor,
+    oppName: opp.name, oppAbbr: opp.abbr, oppColor: opp.color,
+    myScore, oppScore,
+    qMy: splitTotalIntoQuarters(myScore),
+    qOpp: splitTotalIntoQuarters(oppScore),
+    min: mpg, pts: finalPts, reb, ast, stl, blk, tov, pf,
+    fgm, fga, tpm, tpa, ftm, fta, pm,
+    epm: Math.round(epmGame * 10) / 10,
+    gradeLetter: gradeMeta.letter,
+    gradeColor: gradeMeta.color,
+    fatigueAfter: Math.round(C.fatigue)
+  };
+  recordCareerBoxScoreAndStats(boxObj);
 
   // 薪資與代言收入（每場即時入帳）
   const gamePay = (C.salary / 82) + C.endorsementPerGame * agMeta.mult * trEff.endorseMult;
   C.cash = Math.round((C.cash + gamePay) * 100) / 100;
 
-  // 體力與傷病檢定（若恢復配比太低或有玻璃體質會累積疲勞）
-  const fatGain = Math.max(1, Math.round(((mpg * 0.16) / phMeta.mult) * trEff.fatMult - (C.schedule.rest * 0.08)));
+  // 體力與傷病檢定（16.5 強化疲勞累積真實感）
+  const fatGain = Math.max(2, Math.round(((mpg * 0.24) / phMeta.mult) * trEff.fatMult - (C.schedule.rest * 0.06)));
   C.fatigue = clamp(C.fatigue + fatGain, 0, 100);
-  const injRisk = (C.fatigue > 80 ? 0.05 : C.fatigue > 65 ? 0.015 : 0.003) * trEff.injMult;
+  boxObj.fatigueAfter = Math.round(C.fatigue);
+
+  const injRisk = (C.fatigue > 80 ? 0.065 : C.fatigue > 65 ? 0.022 : 0.003) * trEff.injMult;
   if (Math.random() < injRisk / phMeta.mult) {
     C.injury = rand(2, 6);
-    C.logs.unshift(`🏥 G${C.gameNum} 疲勞拉傷！預計缺陣 ${C.injury} 場（建議調高日常課表的「睡眠恢復」比例）`);
+    C.logs.unshift(`🏥 G${C.gameNum} 疲勞拉傷！預計缺陣 ${C.injury} 場（建議調高日常課表睡眠恢復或使用高壓氧療程）`);
   }
 
   // 人氣與精彩單場紀錄
-  if (pts >= 38 || (pts >= 10 && reb >= 10 && ast >= 10)) {
-    const isTd = pts >= 10 && reb >= 10 && ast >= 10;
+  if (finalPts >= 36 || (finalPts >= 10 && reb >= 10 && ast >= 10)) {
+    const isTd = finalPts >= 10 && reb >= 10 && ast >= 10;
     C.fans = Math.min(100, C.fans + 3);
     C.endorsementPerGame = Math.round((C.endorsementPerGame + 0.008) * 1000) / 1000;
-    const tag = isTd ? `大三元 ${pts}分 ${reb}板 ${ast}助` : `狂轟 ${pts}分 ${reb}板 ${ast}助`;
-    C.logs.unshift(`🔥 S${C.season} G${C.gameNum} 單場爆發！${tag}（${won?'勝':'負'}）`);
+    const tag = isTd ? `大三元 ${finalPts}分 ${reb}板 ${ast}助` : `狂轟 ${finalPts}分 ${reb}板 ${ast}助`;
+    C.logs.unshift(`🔥 S${C.season} G${C.gameNum} 單場爆發！${tag}（${won?'勝':'負'} ${opp.abbr}）`);
     if (summary) summary.highlights.push(`G${C.gameNum} ${tag}`);
   } else if (C.gameNum % 10 === 0) {
-    C.logs.unshift(`🏀 S${C.season} G${C.gameNum}：${pts}分 ${reb}板 ${ast}助（球隊 ${C.teamWins}-${C.teamLosses}）`);
+    C.logs.unshift(`🏀 S${C.season} G${C.gameNum}：${finalPts}分 ${reb}板 ${ast}助（${myScore}:${oppScore} ${won?'勝':'負'} ${opp.abbr}）`);
   }
-  if (C.logs.length > 40) C.logs.pop();
+  if (C.logs.length > 45) C.logs.pop();
 
   if (summary) {
     summary.games++;
     if (won) summary.wins++; else summary.losses++;
-    summary.pts += pts; summary.reb += reb; summary.ast += ast;
+    summary.pts += finalPts; summary.reb += reb; summary.ast += ast;
     summary.cashEarned += gamePay;
   }
 
-  // 實況野球風隨機機緣事件檢定（每場約 9% 機率觸發奇遇，且必含 G18/G38/G58 節點檢定）
+  // 實況野球風隨機機緣事件檢定
   if (!C.pendingEvent && C.gameNum < 80 && ([18, 38, 58].includes(C.gameNum) || Math.random() < 0.085)) {
     triggerCareerEvent(summary);
   }
@@ -10023,57 +10448,124 @@ function cureCareerRedTrait(redId) {
 
 
 function concludeCareerSeason() {
+  ensureCareerStatsShape();
   const p = C.player, ss = C.seasonStats;
   const gp = Math.max(1, ss.gp);
   const ppg = ss.pts / gp, rpg = ss.reb / gp, apg = ss.ast / gp;
+  const spg = ss.stl / gp, bpg = ss.blk / gp;
+  const fgPct = ss.fga > 0 ? (ss.fgm / ss.fga) * 100 : 0;
+  const tpPct = ss.tpa > 0 ? (ss.tpm / ss.tpa) * 100 : 0;
+  const ftPct = ss.fta > 0 ? (ss.ftm / ss.fta) * 100 : 0;
+  const tsDen = 2 * (ss.fga + 0.44 * ss.fta);
+  const tsPct = tsDen > 0 ? (ss.pts / tsDen) * 100 : 0;
   const avgEpm = ss.epmSum / gp;
   const winPct = C.teamWins / 82;
 
   C.careerTotals.seasons++;
   const awardsThisYr = [];
 
-  // 個人獎項與季後賽結算
+  // 16.5 動態聯盟勁敵門檻（不再是固定低門檻年年大滿貫）
   if (C.tier === 1) {
-    if (C.season === 1 && ppg >= 14.5) { C.careerTotals.roys++; awardsThisYr.push('ROY'); }
-    if (ppg >= 24.5 && avgEpm >= 4.2 && winPct >= 0.54) { C.careerTotals.mvps++; awardsThisYr.push('MVP'); C.cash += 3.0; }
-    if ((p.stats.perDef + p.stats.rimDef) / 2 >= 84 && (ss.stl + ss.blk) / gp >= 2.2) { C.careerTotals.dpoys++; awardsThisYr.push('DPOY'); }
-    if (ppg >= 20 && avgEpm >= 2.8) { C.careerTotals.allLeague++; awardsThisYr.push('年度陣容'); }
+    const rivalRoyPpg = 15.8 + rand(0, 48) / 10;
+    const rivalMvpScore = 31.5 + rand(0, 65) / 10; // 綜合評分基準
+    const myMvpScore = ppg * 0.72 + avgEpm * 2.1 + winPct * 18;
+    const rivalDpoyDef = 2.6 + rand(0, 9) / 10;
+
+    if (C.season === 1 && ppg >= rivalRoyPpg && gp >= 55) { C.careerTotals.roys++; awardsThisYr.push('ROY'); }
+    if (gp >= 62 && winPct >= 0.56 && myMvpScore >= rivalMvpScore) {
+      C.careerTotals.mvps++; awardsThisYr.push('MVP'); C.cash = Math.round((C.cash + 3.0) * 100) / 100;
+    }
+    if (gp >= 60 && (p.stats.perDef + p.stats.rimDef) / 2 >= 86 && (spg + bpg) >= rivalDpoyDef) {
+      C.careerTotals.dpoys++; awardsThisYr.push('DPOY');
+    }
+    if (gp >= 55 && ppg >= 21.5 && avgEpm >= 3.2) { C.careerTotals.allLeague++; awardsThisYr.push('年度陣容'); }
   }
 
+  // 16.5 完整 4 輪季後賽系列戰判定（含附加賽與搶七張力）
   let poResult = '無緣季後賽';
   if (C.tier === 2) {
     if (C.teamWins >= 48) {
       poResult = '🏆 次級聯盟冠軍（升級主聯盟！）';
-      C.tier = 1; C.teamStrength = 76; C.cash += 2.0;
+      C.tier = 1; C.teamStrength = 76; C.cash = Math.round((C.cash + 2.0) * 100) / 100;
     } else {
       poResult = `次級聯賽 ${C.teamWins}-${C.teamLosses}`;
     }
-  } else if (C.teamWins >= 42) {
-    const champProb = clampF((C.teamStrength + (p.ovr - 78) * 0.7 - 79) * 0.045, 0.05, 0.42);
-    if (Math.random() < champProb) {
-      poResult = '👑 NBA 總冠軍！';
-      C.careerTotals.titles++;
-      awardsThisYr.push('總冠軍');
-      if (UI.appMode === 'career') setTimeout(() => showChampionTrophyPoster(`👑 ${p.name} 勇奪總冠軍！`, `S${C.season} 帶領 ${C.teamName} 登頂聯盟之巔！`), 250);
-      if (p.ovr >= 82) { C.careerTotals.fmvps++; awardsThisYr.push('FMVP'); }
-      C.cash += 6.0;
-      C.fans = Math.min(100, C.fans + 12);
-    } else if (Math.random() < 0.45) {
-      poResult = '闖進分區決賽';
-      C.cash += 2.0;
-    } else {
-      poResult = '季後賽首／次輪止步';
-      C.cash += 1.0;
+  } else if (C.teamWins >= 39) {
+    let qualified = C.teamWins >= 43;
+    if (!qualified) {
+      const piWin = Math.random() < clampF(0.45 + (p.ovr - 78) * 0.02, 0.25, 0.72);
+      if (piWin) qualified = true;
+      else poResult = '附加賽止步';
+    }
+    if (qualified) {
+      const myPoStr = C.teamStrength * 0.65 + p.ovr * 0.35 + (ensurePlayerSpecialTraits(p).includes('gold_ice_veins') ? 2.5 : ensurePlayerSpecialTraits(p).includes('blue_clutch') ? 1.2 : 0);
+      const rounds = [
+        { name: '季後賽首輪', oppStr: rand(78, 82), bonus: 0.8 },
+        { name: '分區準決賽', oppStr: rand(81, 85), bonus: 1.5 },
+        { name: '分區決賽',   oppStr: rand(84, 88), bonus: 2.5 },
+        { name: 'NBA 總決賽', oppStr: rand(86, 91), bonus: 6.0 }
+      ];
+      let wonAll = true;
+      for (let r = 0; r < rounds.length; r++) {
+        const rd = rounds[r];
+        const gProb = clampF(0.50 + (myPoStr - rd.oppStr) * 0.032, 0.24, 0.76);
+        let w = 0, l = 0;
+        while (w < 4 && l < 4) { if (Math.random() < gProb) w++; else l++; }
+        if (w === 4) {
+          C.cash = Math.round((C.cash + rd.bonus) * 100) / 100;
+          if (r === 3) {
+            poResult = `👑 NBA 總冠軍 (總決賽 ${w}-${l})！`;
+            C.careerTotals.titles++;
+            awardsThisYr.push('總冠軍');
+            if (UI.appMode === 'career') setTimeout(() => showChampionTrophyPoster(`👑 ${p.name} 勇奪總冠軍！`, `S${C.season} 總決賽 ${w}-${l} 帶領 ${C.teamName} 登頂！`), 250);
+            if (p.ovr >= 82) { C.careerTotals.fmvps++; awardsThisYr.push('FMVP'); }
+            C.fans = Math.min(100, C.fans + 12);
+          }
+        } else {
+          poResult = `${rd.name} ${w}-${l} 惜敗`;
+          wonAll = false;
+          break;
+        }
+      }
     }
   }
 
   C.history.unshift({
     season: C.season, age: p.age, team: C.teamName, tier: C.tier,
     record: `${C.teamWins}-${C.teamLosses}`,
+    gp: ss.gp,
+    ppg: Number(ppg.toFixed(1)), rpg: Number(rpg.toFixed(1)), apg: Number(apg.toFixed(1)),
+    spg: Number(spg.toFixed(1)), bpg: Number(bpg.toFixed(1)),
+    fgPct: Number(fgPct.toFixed(1)), tpPct: Number(tpPct.toFixed(1)), ftPct: Number(ftPct.toFixed(1)),
+    tsPct: Number(tsPct.toFixed(1)), epm: Number(avgEpm.toFixed(1)),
     line: `${ppg.toFixed(1)}分 ${rpg.toFixed(1)}板 ${apg.toFixed(1)}助`,
     ovr: p.ovr, poResult, awards: awardsThisYr.join('、')
   });
-  C.logs.unshift(`🏁 S${C.season} 結算（${p.age}歲）：${ppg.toFixed(1)}分 ${rpg.toFixed(1)}板 ${apg.toFixed(1)}助｜${poResult}${awardsThisYr.length?`｜🏅${awardsThisYr.join('、')}`:''}`);
+  C.logs.unshift(`🏁 S${C.season} 結算（${p.age}歲）：${ppg.toFixed(1)}分 ${rpg.toFixed(1)}板 ${apg.toFixed(1)}助 (${fgPct.toFixed(0)}/${tpPct.toFixed(0)}/${ftPct.toFixed(0)}%)｜${poResult}${awardsThisYr.length?`｜🏅${awardsThisYr.join('、')}`:''}`);
+
+  // 16.5 私人幕僚每季續約薪資結算（升級後的高階團隊每季需支薪，現金不足則自動降回基礎幕僚）
+  const crewSlots = [
+    ['shootCoach', 'trainer', '投籃教練'],
+    ['physio',     'medical', '體能防護師'],
+    ['agent',      'pr',      '經紀人']
+  ];
+  let totalCrewBill = 0;
+  crewSlots.forEach(([slot, roleKey, lbl]) => {
+    const m = C.crew[slot];
+    const bill = getCareerCrewAnnualCost(m);
+    if (bill > 0) {
+      if (C.cash >= bill) {
+        C.cash = Math.round((C.cash - bill) * 100) / 100;
+        totalCrewBill += bill;
+      } else {
+        C.logs.unshift(`💸 現金不足支付 ${lbl} ${m.name} 續約年薪 $${bill}M，已解約並暫由基礎團隊接手。`);
+        C.crew[slot] = genStaffMember(roleKey, 60, 66);
+      }
+    }
+  });
+  if (totalCrewBill > 0) {
+    C.logs.unshift(`💼 休賽季支付私人幕僚團隊年薪共 $${totalCrewBill.toFixed(1)}M。`);
+  }
 
   // 年齡增長與老將衰退曲線（33歲後微幅衰退，但 peakOvr 與 peakStats 永久保留！）
   updateCareerPeak();
@@ -10148,7 +10640,10 @@ function beginNextCareerSeason() {
   C.explorePoints = 2;
   C.teamWins = 0;
   C.teamLosses = 0;
-  C.seasonStats = { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, min: 0, epmSum: 0 };
+  C.seasonStats = emptyCareerSeasonStats();
+  C.seasonStartOvr = C.player.ovr;
+  C.seasonAttrUps = 0;
+  C.campUsedSeason = 0;
   C.phase = 'regular';
   C.lastTickTs = Date.now();
 }
@@ -10231,38 +10726,121 @@ function resetCareerToCreateNew() {
 
 function adjustCareerSchedule(key, delta) {
   if (!C) return;
+  ensureCareerStatsShape();
   const sch = C.schedule;
-  const newVal = clamp(sch[key] + delta, 0, 100);
-  const diff = newVal - sch[key];
+  const newVal = clamp((sch[key] || 0) + delta, 0, 100);
+  const diff = newVal - (sch[key] || 0);
   if (diff === 0) return;
   // 從其他項目按比例扣除／補回以維持總和 100%
-  const others = ['off', 'def', 'iq', 'rest'].filter(k => k !== key);
+  const others = ['off', 'def', 'phys', 'iq', 'rest'].filter(k => k !== key);
   let rem = diff;
   for (let pass = 0; pass < 2 && rem !== 0; pass++) {
     for (const ok of others) {
       if (rem === 0) break;
-      const take = rem > 0 ? Math.min(rem, sch[ok]) : Math.max(rem, -(100 - sch[ok]));
-      sch[ok] -= take;
+      const take = rem > 0 ? Math.min(rem, sch[ok] || 0) : Math.max(rem, -(100 - (sch[ok] || 0)));
+      sch[ok] = (sch[ok] || 0) - take;
       rem -= take;
     }
   }
-  sch[key] += (diff - rem);
+  sch[key] = (sch[key] || 0) + (diff - rem);
   saveCareerSave(); render();
 }
 
 function applyCareerPreset(preset) {
   if (!C) return;
   const presets = {
-    scorer:   { off: 50, def: 15, iq: 15, rest: 20 },
-    threeD:   { off: 35, def: 35, iq: 10, rest: 20 },
-    balanced: { off: 30, def: 25, iq: 20, rest: 25 },
-    recovery: { off: 15, def: 15, iq: 15, rest: 55 }
+    scorer:   { off: 45, def: 10, phys: 15, iq: 10, rest: 20 },
+    threeD:   { off: 30, def: 30, phys: 15, iq: 5,  rest: 20 },
+    balanced: { off: 25, def: 20, phys: 15, iq: 15, rest: 25 },
+    recovery: { off: 10, def: 10, phys: 10, iq: 15, rest: 55 }
   };
   if (presets[preset]) { C.schedule = { ...presets[preset] }; saveCareerSave(); render(); }
 }
 
-function hireCareerCrew(staffId) {
+function confirmHireCareerCrewModal(staffId) {
   if (!C) return;
+  const cand = (C.crewMarket || []).find(x => x.id === staffId);
+  if (!cand) return;
+  const slotMap = { trainer: ['shootCoach', '🎯 私人投籃教練'], medical: ['physio', '🩺 專屬體能防護師'], pr: ['agent', '🤝 王牌經紀人'] };
+  const entry = slotMap[cand.role];
+  if (!entry) return;
+  const [slot, roleLbl] = entry;
+  const cur = C.crew[slot];
+  const gmCand = getStaffGradeMeta(cand.rating);
+  const gmCur = cur ? getStaffGradeMeta(cur.rating) : null;
+  const diff = cur ? (cand.rating - cur.rating) : cand.rating;
+  const fee = Math.round(cand.salary * 1.2 * 10) / 10;
+  const annualSal = getCareerCrewAnnualCost(cand);
+  const canAfford = C.cash >= fee;
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <div>
+        <div style="font-size:16px;font-weight:900">🤝 確認更換 ${roleLbl}</div>
+        <div style="font-size:11px;color:var(--muted)">請核對現任幕僚與擬聘人選後再確認</div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">取消</button>
+    </div>
+
+    ${cur && diff < 0 ? `
+      <div style="padding:8px 10px;border-radius:10px;background:rgba(248,113,113,0.16);border:1px solid var(--red);margin-bottom:10px;font-size:11px;color:#fecaca">
+        ⚠️ <strong>降級提醒：</strong>候選人 <strong>${cand.name} (${cand.rating})</strong> 評分低於現任 <strong>${cur.name} (${cur.rating})</strong> 共 <strong>${Math.abs(diff)} 分</strong>，確定要更換嗎？
+      </div>
+    ` : ''}
+
+    <div class="grid-2" style="margin-bottom:10px">
+      <div class="card" style="padding:10px;margin-bottom:0;border-color:rgba(148,163,184,0.35)">
+        <div style="font-size:10px;color:var(--muted);margin-bottom:4px">目前任職</div>
+        ${cur ? `
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+            <span class="ovr-badge" style="min-width:30px;height:30px;font-size:12px;color:${gmCur.color};border-color:${gmCur.color}">${cur.grade}</span>
+            <div>
+              <div style="font-size:12px;font-weight:800">${cur.name}</div>
+              <div style="font-size:10px;color:var(--muted)">評分 ${cur.rating}</div>
+            </div>
+          </div>
+          <div style="font-size:10px;color:#cbd5e1">
+            ${cur.trait ? `<span class="tag gold">${cur.trait}</span><br>` : ''}
+            加成倍率 ×${gmCur.mult.toFixed(2)}<br>
+            每季續約 $${getCareerCrewAnnualCost(cur)}M
+          </div>
+        ` : `<div style="font-size:12px;color:var(--muted);padding:12px 0">目前從缺</div>`}
+      </div>
+
+      <div class="card" style="padding:10px;margin-bottom:0;border-color:${diff>=0?'rgba(52,211,153,0.6)':'rgba(248,113,113,0.6)'}">
+        <div style="font-size:10px;color:${diff>=0?'var(--green)':'var(--red)'};font-weight:800;margin-bottom:4px">
+          擬新聘 ${cur ? `(${diff>=0?'+'+diff:diff}分)` : ''}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+          <span class="ovr-badge" style="min-width:30px;height:30px;font-size:12px;color:${gmCand.color};border-color:${gmCand.color}">${cand.grade}</span>
+          <div>
+            <div style="font-size:12px;font-weight:800">${cand.name}</div>
+            <div style="font-size:10px;color:var(--muted)">評分 ${cand.rating}</div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:#cbd5e1">
+          ${cand.trait ? `<span class="tag gold">${cand.trait}</span><br>` : ''}
+          加成倍率 ×${gmCand.mult.toFixed(2)}<br>
+          每季續約 $${annualSal}M
+        </div>
+      </div>
+    </div>
+
+    <div style="padding:9px 10px;border-radius:10px;background:rgba(15,23,42,0.86);border:1px solid var(--border);margin-bottom:10px;font-size:11px;line-height:1.6">
+      • 本次簽約聘金：<strong style="color:var(--gold)">$${fee}M</strong>（目前現金 $${C.cash.toFixed(1)}M → 餘額 <strong style="color:${canAfford?'var(--green)':'var(--red)'}">$${(C.cash - fee).toFixed(1)}M</strong>）<br>
+      • 後續每季結算將扣除幕僚續約年薪 <strong>$${annualSal}M</strong>（現任 ${cur?cur.name:''} 將轉回人才市場）。
+    </div>
+
+    <div class="grid-2">
+      <button class="btn btn-sec" onclick="closeModal()">取消返回</button>
+      <button class="btn" ${!canAfford?'disabled':''} onclick="hireCareerCrew('${cand.id}', true)">${canAfford ? '✅ 確認更換幕僚' : '現金不足'}</button>
+    </div>
+  `);
+}
+
+function hireCareerCrew(staffId, confirmed = false) {
+  if (!C) return;
+  if (!confirmed) { confirmHireCareerCrewModal(staffId); return; }
   const idx = (C.crewMarket || []).findIndex(x => x.id === staffId);
   if (idx === -1) return;
   const cand = C.crewMarket[idx];
@@ -10276,8 +10854,222 @@ function hireCareerCrew(staffId) {
   C.crew[slot] = cand;
   C.crewMarket.splice(idx, 1);
   if (prev) C.crewMarket.push(prev);
-  C.logs.unshift(`🤝 聘請私人團隊：${cand.grade} ${cand.name} 加入你的專屬幕僚！`);
+  C.logs.unshift(`🤝 聘請私人團隊：${cand.grade} ${cand.name} 接替 ${prev?prev.name:'原職'} 加入幕僚！`);
+  closeModal();
   saveCareerSave(); render();
+}
+
+function buyCareerOverseasCamp() {
+  if (!C) return;
+  ensureCareerStatsShape();
+  if (C.campUsedSeason >= 1) return alert('本賽季已參加過海外名師特訓營，請待下賽季再報名！');
+  const cost = 8.0;
+  if (C.cash < cost) return alert(`個人現金不足 $${cost}M！`);
+  C.cash = Math.round((C.cash - cost) * 100) / 100;
+  C.campUsedSeason = 1;
+  C.xp.off += 240; C.xp.def += 240; C.xp.phys += 240; C.xp.iq += 200;
+  C.fatigue = Math.max(0, C.fatigue - 15);
+  applyCareerTrainingMs(10 * 60000, null, { ignoreTimeScale: true });
+  C.logs.unshift('✈️ 參加海外名師特訓營（-$8.0M）：攻防與球商經驗大幅提升，疲勞 -15%！');
+  saveCareerSave(); render();
+}
+
+function buyCareerHyperbaricTherapy() {
+  if (!C) return;
+  const cost = 3.5;
+  if (C.cash < cost) return alert(`個人現金不足 $${cost}M！`);
+  if (C.fatigue < 10 && C.injury <= 0) return alert('目前身體狀態極佳，暫時不需要高壓氧療程！');
+  C.cash = Math.round((C.cash - cost) * 100) / 100;
+  C.fatigue = 0; C.injury = 0;
+  C.logs.unshift('🧬 接受頂級高壓氧運動療程（-$3.5M）：疲勞完全歸零、傷病即時痊癒！');
+  saveCareerSave(); render();
+}
+
+function investCareerPersonalBrand() {
+  if (!C) return;
+  ensureCareerStatsShape();
+  if (C.brandLv >= 5) return alert('個人球鞋與商業品牌已達滿級 Lv.5！');
+  const cost = 14 + C.brandLv * 8;
+  if (C.cash < cost) return alert(`個人現金不足 $${cost}M！`);
+  C.cash = Math.round((C.cash - cost) * 100) / 100;
+  C.brandLv++;
+  C.endorsementPerGame = Math.round((C.endorsementPerGame + 0.045) * 1000) / 1000;
+  C.fans = Math.min(100, (C.fans || 0) + 5);
+  C.logs.unshift(`💼 投資個人簽名鞋與品牌（Lv.${C.brandLv}，-$${cost}M）：每場代言收益永久 +$0.045M、人氣 +5！`);
+  saveCareerSave(); render();
+}
+
+function showCareerBoxScoreModal(logId) {
+  if (!C) return;
+  ensureCareerStatsShape();
+  const g = (C.gameLogs || []).find(x => x.id === logId) || C.lastBox;
+  if (!g) return alert('目前尚無單場比賽紀錄！');
+  const fgPct = g.fga > 0 ? ((g.fgm / g.fga) * 100).toFixed(1) : '0.0';
+  const tpPct = g.tpa > 0 ? ((g.tpm / g.tpa) * 100).toFixed(1) : '0.0';
+  const ftPct = g.fta > 0 ? ((g.ftm / g.fta) * 100).toFixed(1) : '0.0';
+  const efg = g.fga > 0 ? (((g.fgm + 0.5 * g.tpm) / g.fga) * 100).toFixed(1) : '0.0';
+  const tsDen = 2 * (g.fga + 0.44 * g.fta);
+  const ts = tsDen > 0 ? ((g.pts / tsDen) * 100).toFixed(1) : '0.0';
+  const gmsc = (g.pts + 0.4 * g.fgm - 0.7 * g.fga - 0.4 * (g.fta - g.ftm) + 0.5 * g.reb + 0.7 * g.ast + g.stl + 0.7 * g.blk - g.tov).toFixed(1);
+  const qHeaders = (g.qMy || [0,0,0,0]).map((_, i) => i < 4 ? `Q${i+1}` : `OT${i-3}`);
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <div style="font-size:16px;font-weight:900">📋 單場數據報告 • S${g.season} G${g.gameNum}</div>
+        <div style="font-size:11px;color:var(--muted)">${g.mode === 'myplayer' ? '🎮 MyPlayer 親自出戰' : '⏭️ 賽程模擬戰報'} • 表現評價 <strong style="color:${g.gradeColor||'var(--gold)'}">${g.gradeLetter||'B'}</strong></div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">關閉</button>
+    </div>
+
+    <div class="jumbotron">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div style="text-align:center;flex:1">
+          <div style="font-size:11px;font-weight:900;color:${g.myTeamColor||'var(--cyan)'}">${g.myTeamName}</div>
+          <div style="font-size:26px;font-weight:900;color:${g.won?'#fde047':'#f8fafc'}">${g.myScore}</div>
+        </div>
+        <div style="text-align:center;padding:0 10px">
+          <span class="pill ${g.won?'green':'red'}">${g.won?'勝利 WIN':'落敗 LOSS'}</span>
+          <div style="font-size:10px;color:var(--muted);margin-top:3px">出場 ${g.min} 分鐘</div>
+        </div>
+        <div style="text-align:center;flex:1">
+          <div style="font-size:11px;font-weight:900;color:${g.oppColor||'#cbd5e1'}">${g.oppName}</div>
+          <div style="font-size:26px;font-weight:900;color:${!g.won?'#fde047':'#f8fafc'}">${g.oppScore}</div>
+        </div>
+      </div>
+      <div class="tbl-wrap"><table>
+        <tr><th>隊伍</th>${qHeaders.map(h => `<th>${h}</th>`).join('')}<th>總分</th></tr>
+        <tr><td style="font-weight:800">${g.myTeamAbbr}</td>${(g.qMy||[]).map(v => `<td>${v}</td>`).join('')}<td><strong>${g.myScore}</strong></td></tr>
+        <tr><td style="font-weight:800">${g.oppAbbr}</td>${(g.qOpp||[]).map(v => `<td>${v}</td>`).join('')}<td><strong>${g.oppScore}</strong></td></tr>
+      </table></div>
+    </div>
+
+    <div class="grid-5" style="margin-bottom:8px">
+      <div class="stat-box"><div class="stat-lbl">得分</div><div class="stat-val" style="color:var(--gold)">${g.pts}</div></div>
+      <div class="stat-box"><div class="stat-lbl">籃板</div><div class="stat-val">${g.reb}</div></div>
+      <div class="stat-box"><div class="stat-lbl">助攻</div><div class="stat-val">${g.ast}</div></div>
+      <div class="stat-box"><div class="stat-lbl">抄截</div><div class="stat-val">${g.stl}</div></div>
+      <div class="stat-box"><div class="stat-lbl">阻攻</div><div class="stat-val">${g.blk}</div></div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:6px">🎯 投籃效率與進階貢獻</div>
+      <div class="grid-3" style="margin-bottom:8px">
+        <div class="stat-box"><div class="stat-lbl">投籃 FG</div><div class="stat-val" style="font-size:13px">${g.fgm}/${g.fga} <span style="font-size:10px;color:var(--muted)">(${fgPct}%)</span></div></div>
+        <div class="stat-box"><div class="stat-lbl">三分 3P</div><div class="stat-val" style="font-size:13px">${g.tpm}/${g.tpa} <span style="font-size:10px;color:var(--muted)">(${tpPct}%)</span></div></div>
+        <div class="stat-box"><div class="stat-lbl">罰球 FT</div><div class="stat-val" style="font-size:13px">${g.ftm}/${g.fta} <span style="font-size:10px;color:var(--muted)">(${ftPct}%)</span></div></div>
+      </div>
+      <div class="grid-4">
+        <div class="stat-box"><div class="stat-lbl">真實命中 TS%</div><div class="stat-val" style="font-size:13px;color:${Number(ts)>=60?'var(--green)':'#f8fafc'}">${ts}%</div></div>
+        <div class="stat-box"><div class="stat-lbl">有效命中 eFG%</div><div class="stat-val" style="font-size:13px">${efg}%</div></div>
+        <div class="stat-box"><div class="stat-lbl">單場 GmSc</div><div class="stat-val" style="font-size:13px;color:var(--gold)">${gmsc}</div></div>
+        <div class="stat-box"><div class="stat-lbl">EPM / +/-</div><div class="stat-val" style="font-size:12px;color:${g.pm>=0?'var(--green)':'var(--red)'}">${g.epm>=0?'+':''}${g.epm} / ${g.pm>=0?'+':''}${g.pm}</div></div>
+      </div>
+      <div style="font-size:10px;color:var(--muted);margin-top:6px">
+        失誤 ${g.tov} 次 • 犯規 ${g.pf} 次 • 賽後疲勞 ${g.fatigueAfter ?? Math.round(C.fatigue)}%
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <button class="btn btn-sec btn-sm" onclick="showCareerSeasonAnalyticsModal()">📊 看本季完整分析</button>
+      <button class="btn btn-sm" onclick="closeModal()">完成關閉</button>
+    </div>
+  `);
+}
+
+function showCareerSeasonAnalyticsModal() {
+  if (!C) return;
+  ensureCareerStatsShape();
+  const p = C.player, ss = C.seasonStats, ct = C.careerTotals;
+  const gp = ss.gp || 0;
+  const div = Math.max(1, gp);
+  const ppg = gp ? (ss.pts / div).toFixed(1) : '-';
+  const rpg = gp ? (ss.reb / div).toFixed(1) : '-';
+  const apg = gp ? (ss.ast / div).toFixed(1) : '-';
+  const spg = gp ? (ss.stl / div).toFixed(1) : '-';
+  const bpg = gp ? (ss.blk / div).toFixed(1) : '-';
+  const tpg = gp ? (ss.tov / div).toFixed(1) : '-';
+  const mpg = gp ? (ss.min / div).toFixed(1) : '-';
+  const pmAvg = gp ? (ss.pmSum / div).toFixed(1) : '-';
+  const epmAvg = gp ? (ss.epmSum / div).toFixed(1) : '-';
+
+  const fgPct = ss.fga > 0 ? ((ss.fgm / ss.fga) * 100).toFixed(1) + '%' : '-';
+  const tpPct = ss.tpa > 0 ? ((ss.tpm / ss.tpa) * 100).toFixed(1) + '%' : '-';
+  const ftPct = ss.fta > 0 ? ((ss.ftm / ss.fta) * 100).toFixed(1) + '%' : '-';
+  const efg = ss.fga > 0 ? (((ss.fgm + 0.5 * ss.tpm) / ss.fga) * 100).toFixed(1) + '%' : '-';
+  const tsDen = 2 * (ss.fga + 0.44 * ss.fta);
+  const ts = tsDen > 0 ? ((ss.pts / tsDen) * 100).toFixed(1) + '%' : '-';
+  const astTov = ss.tov > 0 ? (ss.ast / ss.tov).toFixed(2) : (ss.ast > 0 ? ss.ast.toFixed(1) : '-');
+  const per36Mult = ss.min > 0 ? (36 / (ss.min / div)) : 1;
+  const perEst = gp ? clampF((ss.pts + ss.reb * 0.8 + ss.ast * 1.1 + (ss.stl + ss.blk) * 1.5 - ss.tov * 1.0 - (ss.fga - ss.fgm) * 0.55) / div * 0.82, 5, 38).toFixed(1) : '-';
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <div style="font-size:16px;font-weight:900">📊 ${p.name} 賽季完整數據分析</div>
+        <div style="font-size:11px;color:var(--muted)">S${C.season} • ${C.teamName} (${C.teamWins}-${C.teamLosses}) • 已出賽 ${gp} 場 • 場均 ${mpg} 分鐘</div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">關閉</button>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;color:var(--gold);margin-bottom:6px">📈 本季傳統場均數據</div>
+      <div class="grid-3" style="margin-bottom:6px">
+        <div class="stat-box"><div class="stat-lbl">得分 PPG</div><div class="stat-val" style="color:var(--gold)">${ppg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">籃板 RPG</div><div class="stat-val">${rpg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">助攻 APG</div><div class="stat-val">${apg}</div></div>
+      </div>
+      <div class="grid-4">
+        <div class="stat-box"><div class="stat-lbl">抄截</div><div class="stat-val" style="font-size:13px">${spg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">阻攻</div><div class="stat-val" style="font-size:13px">${bpg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">失誤</div><div class="stat-val" style="font-size:13px;color:var(--red)">${tpg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">場均 +/-</div><div class="stat-val" style="font-size:13px;color:${Number(pmAvg)>=0?'var(--green)':'var(--red)'}">${gp?(Number(pmAvg)>=0?'+':'')+pmAvg:'-'}</div></div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:6px">🎯 投籃三圍 ＆ 進階效率</div>
+      <div class="grid-3" style="margin-bottom:6px">
+        <div class="stat-box"><div class="stat-lbl">投籃 FG%</div><div class="stat-val" style="font-size:14px">${fgPct}</div><div style="font-size:9px;color:var(--muted)">${gp?(ss.fgm/div).toFixed(1)+'/'+(ss.fga/div).toFixed(1):'-'}</div></div>
+        <div class="stat-box"><div class="stat-lbl">三分 3P%</div><div class="stat-val" style="font-size:14px">${tpPct}</div><div style="font-size:9px;color:var(--muted)">${gp?(ss.tpm/div).toFixed(1)+'/'+(ss.tpa/div).toFixed(1):'-'}</div></div>
+        <div class="stat-box"><div class="stat-lbl">罰球 FT%</div><div class="stat-val" style="font-size:14px">${ftPct}</div><div style="font-size:9px;color:var(--muted)">${gp?(ss.ftm/div).toFixed(1)+'/'+(ss.fta/div).toFixed(1):'-'}</div></div>
+      </div>
+      <div class="grid-4">
+        <div class="stat-box"><div class="stat-lbl">TS%</div><div class="stat-val" style="font-size:13px;color:var(--green)">${ts}</div></div>
+        <div class="stat-box"><div class="stat-lbl">eFG%</div><div class="stat-val" style="font-size:13px">${efg}</div></div>
+        <div class="stat-box"><div class="stat-lbl">估算 PER</div><div class="stat-val" style="font-size:13px;color:var(--gold)">${perEst}</div></div>
+        <div class="stat-box"><div class="stat-lbl">助失比</div><div class="stat-val" style="font-size:13px">${astTov}</div></div>
+      </div>
+      ${gp ? `<div style="font-size:10px;color:#cbd5e1;margin-top:6px">• 每 36 分鐘換算：<strong>${((ss.pts/div)*per36Mult).toFixed(1)}分 / ${((ss.reb/div)*per36Mult).toFixed(1)}板 / ${((ss.ast/div)*per36Mult).toFixed(1)}助</strong> • 平均 EPM：<strong>${Number(epmAvg)>=0?'+':''}${epmAvg}</strong></div>` : ''}
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:800;color:var(--gold);margin-bottom:6px">🏅 本季單場新高 ＆ 里程碑</div>
+      <div style="font-size:11px;color:#e2e8f0;line-height:1.6">
+        • 單場最高：<strong>${ss.highs.pts}分</strong> / <strong>${ss.highs.reb}板</strong> / <strong>${ss.highs.ast}助</strong> / <strong>${ss.highs.stl}抄</strong> / <strong>${ss.highs.blk}阻</strong> / <strong>${ss.highs.tpm}記三分</strong><br>
+        • 本季雙十：<strong>${ss.dd} 次</strong>｜大三元：<strong>${ss.td} 次</strong>（生涯累計 ${ct.dd} 雙十 / ${ct.td} 大三元）<br>
+        • 本季成長：OVR <strong>${C.seasonStartOvr} → ${p.ovr} (${p.ovr-C.seasonStartOvr>=0?'+':''}${p.ovr-C.seasonStartOvr})</strong>｜已升級屬性 <strong>${C.seasonAttrUps} 點</strong>
+      </div>
+    </div>
+
+    ${(C.history || []).length ? `
+      <div class="card" style="padding:10px;margin-bottom:0">
+        <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:6px">📚 歷年完整生涯數據表（總出賽 ${ct.gp} 場 / ${ct.pts} 分）</div>
+        <div class="tbl-wrap"><table>
+          <tr><th>季</th><th>歲</th><th>隊伍</th><th>戰績</th><th>OVR</th><th>場均分/板/助</th><th>TS%</th><th>季後賽/榮譽</th></tr>
+          ${C.history.map(h => `
+            <tr>
+              <td>S${h.season}</td><td>${h.age}</td><td>${h.team.slice(0,5)}</td><td>${h.record}</td>
+              <td><strong>${h.ovr}</strong></td>
+              <td>${h.line}</td>
+              <td>${h.tsPct ? h.tsPct+'%' : '-'}</td>
+              <td style="font-size:10px">${h.poResult}${h.awards?` (${h.awards})`:''}</td>
+            </tr>
+          `).join('')}
+        </table></div>
+      </div>
+    ` : ''}
+  `);
 }
 
 function upgradeCareerGym() {
@@ -10293,9 +11085,9 @@ function upgradeCareerGym() {
 
 function careerManualAdvance(gamesCount) {
   if (!C || C.phase !== 'regular') return;
-  // 順便補償每場約 20 分鐘的訓練時間，讓手動推進與純放置都能穩定成長
+  // 16.5 修正：手動推進僅結算固定「單場比賽日訓練量」（22 分鐘），不再重複乘以掛機流速 timeScale！
   for (let i = 0; i < gamesCount && C.phase === 'regular'; i++) {
-    applyCareerTrainingMs(20 * 60000);
+    applyCareerTrainingMs(28 * 60000, null, { ignoreTimeScale: true });
     simOneCareerGame();
     if (C.pendingEvent) break;
   }
@@ -10809,9 +11601,10 @@ function executeCareerAction(actId, silent = false) {
   st.stamina = clampF(st.stamina - stamDelta, 10, 100);
   const stamEff = st.stamina >= 58 ? 1.0 : clampF(1 - ((58 - st.stamina) / 58) * 0.24, 0.72, 1.0);
   const hotBonus = st.hotStreak >= 2 ? 0.055 : st.hotStreak <= -2 ? -0.045 : 0;
+  const statClutchBonus = (((s.clutch || 60) - 60) * 0.0018) + (((s.composure || 60) - 60) * 0.0008);
   const clutchMod = (st.quarter >= 4 && st.timeRemaining <= 150)
-    ? (traits.includes('gold_ice_veins') ? 0.09 : traits.includes('blue_clutch') ? 0.045 : traits.includes('red_choker') ? -0.08 : 0)
-    : 0;
+    ? (statClutchBonus + (traits.includes('gold_ice_veins') ? 0.09 : traits.includes('blue_clutch') ? 0.045 : traits.includes('red_choker') ? -0.08 : 0))
+    : (((s.composure || 60) - 60) * 0.0006);
   const defPressure = (st.oppMatchupDef - 76) * 0.003;
 
   let good = false, title = '', desc = '', gradeDelta = isCoachFav ? 1.8 : 0;
@@ -11145,8 +11938,9 @@ function prepareCareerMatchRewards(st) {
   const p = C.player;
   const unlockedNotes = [];
 
-  // 實戰表現極佳（B+ 以上）有機會觸發實況野球式「實戰靈光一閃」直接習得對應青特／進化金特！
-  if (st.gradeScore >= 74 && Math.random() < (st.gradeScore >= 86 ? 0.55 : 0.28)) {
+  // 16.5 實戰特質領悟進度制（須達標累積 3 次靈感才正式習得青特／進化金特，避免十幾場就全身金特）
+  ensureCareerStatsShape();
+  if (st.gradeScore >= 76 && Math.random() < (st.gradeScore >= 88 ? 0.24 : 0.14)) {
     let candTrait = null;
     if (b.tpm >= 4) candTrait = 'blue_catch_shoot';
     else if (b.ast >= 7) candTrait = 'blue_floor_general';
@@ -11156,9 +11950,17 @@ function prepareCareerMatchRewards(st) {
     else if (b.pts >= 28 && won) candTrait = 'blue_clutch';
     else if (b.fta >= 8) candTrait = 'blue_foul_artist';
     if (candTrait) {
-      const res = grantPlayerSpecialTrait(p, candTrait);
-      if (res.msg && res.status !== 'duplicate' && res.status !== 'already_gold') {
-        unlockedNotes.push(res.msg);
+      const curProg = (C.traitProgress[candTrait] || 0) + 1;
+      const trMeta = POWER_PRO_TRAITS[candTrait];
+      if (curProg >= 3) {
+        C.traitProgress[candTrait] = 0;
+        const res = grantPlayerSpecialTrait(p, candTrait);
+        if (res.msg && res.status !== 'duplicate' && res.status !== 'already_gold') {
+          unlockedNotes.push(res.msg);
+        }
+      } else {
+        C.traitProgress[candTrait] = curProg;
+        if (trMeta) unlockedNotes.push(`【${trMeta.name}】實戰領悟進度提升至 ${curProg}/3！`);
       }
     }
   }
@@ -11187,22 +11989,38 @@ function commitCareerMyPlayerMatch() {
   if (won) C.teamWins++; else C.teamLosses++;
   C.gameNum++;
 
-  const ss = C.seasonStats;
-  ss.gp++; ss.pts += b.pts; ss.reb += b.reb; ss.ast += b.ast; ss.stl += b.stl; ss.blk += b.blk; ss.min += mpg; ss.epmSum += epmGame;
-  C.careerTotals.gp++; C.careerTotals.pts += b.pts; C.careerTotals.reb += b.reb; C.careerTotals.ast += b.ast;
-
   const gamePay = (C.salary / 82) + C.endorsementPerGame * agMeta.mult * trEff.endorseMult;
   C.cash = Math.round((C.cash + gamePay) * 100) / 100;
 
-  const fatGain = Math.max(1, Math.round(((100 - st.stamina) * 0.22) / phMeta.mult));
+  const fatGain = Math.max(2, Math.round(((100 - st.stamina) * 0.28) / phMeta.mult));
   C.fatigue = clamp((C.fatigue || 0) + fatGain, 0, 100);
 
-  // 發放 MyPlayer 手操隊友評價額外訓練 XP 與人氣獎勵
-  const rw = st.postRewards || { xpBonus: 20, fanBonus: 0, grade: { letter: 'B' }, unlockedNotes: [] };
-  C.xp.off += rw.xpBonus * 0.4;
-  C.xp.def += rw.xpBonus * 0.3;
-  C.xp.iq  += rw.xpBonus * 0.3;
-  applyCareerTrainingMs(12 * 60000); // 順便觸發屬性升級檢定
+  const rw = st.postRewards || { xpBonus: 20, fanBonus: 0, grade: { letter: 'B', color: 'var(--cyan)' }, unlockedNotes: [] };
+  recordCareerBoxScoreAndStats({
+    id: `cbox_mp_${C.season}_${C.gameNum}_${Date.now().toString(36).slice(-3)}`,
+    season: C.season,
+    gameNum: C.gameNum,
+    mode: 'myplayer',
+    won,
+    myTeamName: st.myTeamName, myTeamAbbr: st.myTeamAbbr, myTeamColor: st.myTeamColor,
+    oppName: st.oppName, oppAbbr: st.oppAbbr, oppColor: st.oppColor,
+    myScore: st.myScore, oppScore: st.oppScore,
+    qMy: [...(st.qMy || [])], qOpp: [...(st.qOpp || [])],
+    min: mpg, pts: b.pts, reb: b.reb, ast: b.ast, stl: b.stl, blk: b.blk, tov: b.tov || 0, pf: b.pf || 0,
+    fgm: b.fgm || 0, fga: b.fga || 0, tpm: b.tpm || 0, tpa: b.tpa || 0, ftm: b.ftm || 0, fta: b.fta || 0,
+    pm: b.pm || 0,
+    epm: Math.round(epmGame * 10) / 10,
+    gradeLetter: rw.grade.letter,
+    gradeColor: rw.grade.color || 'var(--gold)',
+    fatigueAfter: Math.round(C.fatigue)
+  });
+
+  // 16.5 發放 MyPlayer 手操隊友評價額外訓練 XP（固定比賽日訓練量，不受掛機倍率放大）
+  const bonusXp = Math.round(rw.xpBonus * 0.55);
+  C.xp.off += bonusXp * 0.4;
+  C.xp.def += bonusXp * 0.3;
+  C.xp.iq  += bonusXp * 0.3;
+  applyCareerTrainingMs(18 * 60000, null, { ignoreTimeScale: true });
   C.fans = clamp((C.fans || 0) + rw.fanBonus, 0, 100);
 
   C.logs.unshift(`🎮 S${C.season} G${C.gameNum} 親自出戰（評價 ${rw.grade.letter}）：${b.pts}分 ${b.reb}板 ${b.ast}助 ${b.stl}抄 ${b.blk}阻｜${st.myScore}:${st.oppScore} ${won?'勝':'負'} ${st.oppAbbr}`);
@@ -11415,32 +12233,317 @@ function renderCareerLiveModal() {
 }
 
 
+
+// =========================================================================
+// ===== HoopGM 16.6: RPG Dice-Roll Physique & Point Allocation Engine =====
+// =========================================================================
+
+const CAREER_RPG_CATEGORIES = [
+  {
+    catKey: 'off', title: '🏀 籃球進攻技術', color: 'var(--gold)',
+    items: [
+      { key: 'fin',   label: '近框終結', desc: '上籃、暴扣與禁區對抗得分' },
+      { key: 'mid',   label: '中距離跳投', desc: '急停跳投、背身翻身與罰球準度' },
+      { key: 'three', label: '三分外線', desc: '接球投射與外線拉開空間' },
+      { key: 'play',  label: '組織傳導', desc: '視野分球、擋拆喂球與控場' }
+    ]
+  },
+  {
+    catKey: 'def', title: '🛡️ 籃球防守技術', color: 'var(--cyan)',
+    items: [
+      { key: 'perDef', label: '外線單防', desc: '橫移滑步貼防與干擾外線投射' },
+      { key: 'rimDef', label: '禁區護框', desc: '垂直起跳封阻與內線威懾' },
+      { key: 'reb',    label: '籃板卡位', desc: '卡位判斷與攻防籃板爭搶' },
+      { key: 'steal',  label: '抄截預判', desc: '切斷傳球路線與下手抄截' }
+    ]
+  },
+  {
+    catKey: 'phys', title: '⚡ 身體體能素質', color: '#fb923c',
+    items: [
+      { key: 'ath',      label: '爆發速度', desc: '第一步啟動、衝刺快攻與彈跳高度' },
+      { key: 'stamina',  label: '體能續航', desc: '全場耐力並減緩單場疲勞累積' },
+      { key: 'strength', label: '核心對抗', desc: '身體碰撞穩定度、買犯與卡位頂防' },
+      { key: 'agility',  label: '協調敏捷', desc: '變向運球過人、繞掩護與防守橫移' }
+    ]
+  },
+  {
+    catKey: 'mental', title: '🧠 心理心智素質', color: '#c084fc',
+    items: [
+      { key: 'iq',        label: '籃球智商', desc: '閱讀防守協防、減少無謂失誤犯規' },
+      { key: 'clutch',    label: '大心臟抗壓', desc: '決勝節關鍵球命中率與罰球抗壓' },
+      { key: 'workEthic', label: '自律苦練', desc: '提升日常訓練經驗轉化率（最高+25%）' },
+      { key: 'composure', label: '冷靜專注', desc: '面對包夾與高壓防守下的出手穩定度' }
+    ]
+  }
+];
+
+const CAREER_ALL_STAT_KEYS = CAREER_RPG_CATEGORIES.flatMap(c => c.items.map(it => it.key));
+
+function rollCareerRpgPhysique(doRender = true) {
+  const pos = UI.careerCreatePos || 'PG';
+  const r = Math.random();
+  let grade = 'B', label = '良才體魄', color = '#38bdf8', pts = 42, potRange = [87, 91];
+  if (r < 0.08) {
+    grade = 'S'; label = '傳奇天賦'; color = '#fbbf24'; pts = 54; potRange = [93, 97];
+  } else if (r < 0.30) {
+    grade = 'A'; label = '奇才筋骨'; color = '#c084fc'; pts = 48; potRange = [90, 94];
+  } else if (r < 0.70) {
+    grade = 'B'; label = '良才體魄'; color = '#38bdf8'; pts = 42; potRange = [87, 91];
+  } else {
+    grade = 'C'; label = '凡人根骨'; color = '#94a3b8'; pts = 36; potRange = [84, 88];
+  }
+
+  // 骰出偏低的先天素胚體測（玩家可透過配點把身高拉高、體重調重或減輕）
+  const baseHMap = { PG: [173, 180], SG: [179, 186], SF: [185, 191], PF: [190, 196], C: [195, 202] };
+  const [hLo, hHi] = baseHMap[pos] || [180, 188];
+  const baseHeight = rand(hLo, hHi);
+  const wsBonus = clamp(Math.round(7.5 + gaussNoise(2.6) + (grade === 'S' ? 2 : grade === 'A' ? 1 : 0)), 3, 15);
+  const baseWeight = clamp(Math.round(68 + (baseHeight - 173) * 0.78 + rand(-4, 4)), 66, 94);
+
+  // 先天 16 項基礎能力值皆在低點（41~51），確保進聯盟時總評低，需靠訓練逐步成長
+  const baseStats = {};
+  CAREER_ALL_STAT_KEYS.forEach(k => {
+    baseStats[k] = rand(41, 51) + (grade === 'S' && Math.random() < 0.35 ? 2 : 0);
+  });
+
+  UI.careerRpgRoll = {
+    grade, label, color,
+    basePoints: pts,
+    truePot: rand(potRange[0], potRange[1]),
+    baseHeight,
+    baseWeight,
+    wsBonus,
+    curHeight: baseHeight,
+    curWeight: baseWeight,
+    baseStats,
+    alloc: Object.fromEntries(CAREER_ALL_STAT_KEYS.map(k => [k, 0]))
+  };
+  if (doRender) render();
+}
+
+function ensureCareerRpgRoll() {
+  if (!UI.careerRpgRoll || !UI.careerRpgRoll.baseStats) {
+    rollCareerRpgPhysique(false);
+  }
+  return UI.careerRpgRoll;
+}
+
+function getCareerRpgTotalPoints(roll) {
+  const useBonus = UI.careerCreateUseLegacy && LEGACY.legacyPoints >= 10;
+  return (roll.basePoints || 40) + (useBonus ? 8 : 0);
+}
+
+function calcCareerHeightPointCost(baseH, curH) {
+  let cost = 0;
+  for (let h = baseH + 1; h <= curH; h++) {
+    cost += (h <= 195 ? 1 : h <= 206 ? 2 : 3);
+  }
+  return cost;
+}
+
+function calcCareerWeightPointCost(baseW, curW) {
+  return Math.round(Math.abs(curW - baseW) / 2);
+}
+
+function getCareerRpgSpentPoints(roll) {
+  const hCost = calcCareerHeightPointCost(roll.baseHeight, roll.curHeight);
+  const wCost = calcCareerWeightPointCost(roll.baseWeight, roll.curWeight);
+  const sCost = CAREER_ALL_STAT_KEYS.reduce((sum, k) => sum + (roll.alloc[k] || 0), 0);
+  return hCost + wCost + sCost;
+}
+
+function buildCareerPreviewStatsAndPhys(roll) {
+  const pos = UI.careerCreatePos || 'PG';
+  const h = roll.curHeight;
+  const w = roll.curWeight;
+  const ws = h + roll.wsBonus;
+  const wDiff = w - roll.baseWeight;
+  const hOver206 = Math.max(0, h - 206);
+
+  const stats = {};
+  CAREER_ALL_STAT_KEYS.forEach(k => {
+    stats[k] = clamp((roll.baseStats[k] || 45) + (roll.alloc[k] || 0), 35, 95);
+  });
+  // 體重與身高塑形連帶影響：增重強化核心對抗與卡位；減重提升協調敏捷；巨塔身高微幅限制極限敏捷
+  stats.strength = clamp(stats.strength + Math.round(wDiff * 0.35), 35, 95);
+  stats.agility = clamp(stats.agility - Math.round(Math.max(0, wDiff) * 0.25) + Math.round(Math.max(0, -wDiff) * 0.30) - Math.round(hOver206 * 0.4), 35, 95);
+  stats.size = calcSizeStatFromPhys(pos, h, w, ws);
+
+  const ovr = calcOvr(stats, { pos, height: h, weight: w, wingspan: ws });
+  const secPos = computeSecondaryPositions(pos, h, w, ws, stats, ovr, false);
+
+  // 自動依據配點與身材判定最吻合的球風類型
+  let bestArch = ARCHETYPES[0];
+  let bestScore = -1e9;
+  ARCHETYPES.forEach(a => {
+    let sc = a.pos.includes(pos) ? 14 : 0;
+    a.hi.forEach(k => { sc += (stats[k] || 50) * 1.35; });
+    a.mid.forEach(k => { sc += (stats[k] || 50) * 0.65; });
+    a.lo.forEach(k => { sc -= (stats[k] || 50) * 0.40; });
+    if (sc > bestScore) { bestScore = sc; bestArch = a; }
+  });
+
+  return { height: h, weight: w, wingspan: ws, stats, ovr, secPos, arch: bestArch };
+}
+
+function adjustCareerRpgHeight(delta) {
+  const roll = ensureCareerRpgRoll();
+  const nextH = clamp(roll.curHeight + delta, roll.baseHeight, 222);
+  if (nextH === roll.curHeight) return;
+  const totalPts = getCareerRpgTotalPoints(roll);
+  const newSpent = calcCareerHeightPointCost(roll.baseHeight, nextH)
+    + calcCareerWeightPointCost(roll.baseWeight, roll.curWeight)
+    + CAREER_ALL_STAT_KEYS.reduce((sum, k) => sum + (roll.alloc[k] || 0), 0);
+  if (newSpent > totalPts) return;
+  roll.curHeight = nextH;
+  render();
+}
+
+function adjustCareerRpgWeight(delta) {
+  const roll = ensureCareerRpgRoll();
+  const nextW = clamp(roll.curWeight + delta, 66, 132);
+  if (nextW === roll.curWeight) return;
+  const totalPts = getCareerRpgTotalPoints(roll);
+  const newSpent = calcCareerHeightPointCost(roll.baseHeight, roll.curHeight)
+    + calcCareerWeightPointCost(roll.baseWeight, nextW)
+    + CAREER_ALL_STAT_KEYS.reduce((sum, k) => sum + (roll.alloc[k] || 0), 0);
+  if (newSpent > totalPts) return;
+  roll.curWeight = nextW;
+  render();
+}
+
+function adjustCareerRpgStat(key, delta) {
+  const roll = ensureCareerRpgRoll();
+  const baseV = roll.baseStats[key] || 45;
+  const curAlloc = roll.alloc[key] || 0;
+  const maxAlloc = Math.max(0, 74 - baseV); // 開局單項上限 74，保留長期訓練成長空間
+  const nextAlloc = clamp(curAlloc + delta, 0, maxAlloc);
+  const diff = nextAlloc - curAlloc;
+  if (diff === 0) return;
+  const rem = getCareerRpgTotalPoints(roll) - getCareerRpgSpentPoints(roll);
+  if (diff > rem) return;
+  roll.alloc[key] = nextAlloc;
+  render();
+}
+
+function resetCareerRpgAlloc() {
+  const roll = ensureCareerRpgRoll();
+  roll.curHeight = roll.baseHeight;
+  roll.curWeight = roll.baseWeight;
+  CAREER_ALL_STAT_KEYS.forEach(k => { roll.alloc[k] = 0; });
+  render();
+}
+
+function applyCareerRpgTemplate(tplKey) {
+  const roll = ensureCareerRpgRoll();
+  resetCareerRpgAlloc();
+  let rem = getCareerRpgTotalPoints(roll);
+
+  const tplMap = {
+    shooter:  { targetH: 196, targetW: 88,  weights: { three: 5, mid: 4, agility: 3, iq: 3, clutch: 3, composure: 3, stamina: 2, play: 2, perDef: 2 } },
+    slasher:  { targetH: 193, targetW: 90,  weights: { fin: 5, ath: 5, agility: 4, strength: 3, play: 3, steal: 2, stamina: 2, clutch: 2 } },
+    threeD:   { targetH: 201, targetW: 98,  weights: { perDef: 5, three: 4, steal: 4, agility: 3, stamina: 3, strength: 3, reb: 2, iq: 2 } },
+    bigman:   { targetH: 211, targetW: 112, weights: { rimDef: 5, reb: 5, fin: 4, strength: 5, stamina: 2, iq: 2, composure: 2 } },
+    allround: { targetH: 202, targetW: 100, weights: { fin: 3, mid: 2, three: 3, play: 3, perDef: 3, reb: 2, ath: 3, stamina: 2, strength: 2, agility: 2, iq: 3, workEthic: 3 } }
+  };
+  const cfg = tplMap[tplKey] || tplMap.allround;
+
+  // 1) 先自動分配身高與體重點數（最多消耗約一半點數）
+  const physBudget = Math.floor(rem * 0.45);
+  let physUsed = 0;
+  while (roll.curHeight < cfg.targetH && roll.curHeight < 222) {
+    const stepCost = (roll.curHeight + 1 <= 195 ? 1 : roll.curHeight + 1 <= 206 ? 2 : 3);
+    if (physUsed + stepCost > physBudget) break;
+    roll.curHeight++;
+    physUsed += stepCost;
+  }
+  while (roll.curWeight !== cfg.targetW) {
+    const dir = cfg.targetW > roll.curWeight ? 2 : -2;
+    const nextW = clamp(roll.curWeight + dir, 66, 132);
+    if (nextW === roll.curWeight) break;
+    const newWCost = calcCareerWeightPointCost(roll.baseWeight, nextW);
+    const oldWCost = calcCareerWeightPointCost(roll.baseWeight, roll.curWeight);
+    if (physUsed + (newWCost - oldWCost) > physBudget) break;
+    roll.curWeight = nextW;
+    physUsed += (newWCost - oldWCost);
+  }
+
+  // 2) 剩餘點數依權重分配至 16 項細分能力值
+  rem = getCareerRpgTotalPoints(roll) - getCareerRpgSpentPoints(roll);
+  const wEntries = Object.entries(cfg.weights);
+  let safety = 0;
+  while (rem > 0 && safety < 200) {
+    safety++;
+    let progressed = false;
+    for (const [k, w] of wEntries) {
+      if (rem <= 0) break;
+      const baseV = roll.baseStats[k] || 45;
+      const maxA = Math.max(0, 74 - baseV);
+      const add = Math.min(rem, Math.ceil(w / 2), maxA - (roll.alloc[k] || 0));
+      if (add > 0) {
+        roll.alloc[k] = (roll.alloc[k] || 0) + add;
+        rem -= add;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+  render();
+}
+
 function renderCareerCreateScreen() {
   syncPortraitBgStage();
   const covered = getLegacyPositionsCovered();
+  const roll = ensureCareerRpgRoll();
+  const totalPts = getCareerRpgTotalPoints(roll);
+  const spentPts = getCareerRpgSpentPoints(roll);
+  const remPts = Math.max(0, totalPts - spentPts);
+  const prev = buildCareerPreviewStatsAndPhys(roll);
+  const hCost = calcCareerHeightPointCost(roll.baseHeight, roll.curHeight);
+  const wCost = calcCareerWeightPointCost(roll.baseWeight, roll.curWeight);
+  const nextHStepCost = (roll.curHeight + 1 <= 195 ? 1 : roll.curHeight + 1 <= 206 ? 2 : 3);
+  const posLabelStr = prev.secPos.length ? `${UI.careerCreatePos}/${prev.secPos.join('/')}` : UI.careerCreatePos;
+
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:#8b5cf6">🌟</div>純放置球員生涯模式</div>
+        <div class="team-badge"><div class="team-dot" style="background:#8b5cf6">🌟</div>RPG 球員生涯創角</div>
         <button class="btn btn-sec btn-xs" onclick="switchAppMode('gm')">💼 切回總管模式</button>
       </div>
     </div>
     <div class="container">
       <div class="hero-banner" style="background-image:url('${GAME_ART.gymBg}');border-color:rgba(192,132,252,0.65)">
         <div class="hero-banner-inner" style="display:flex;align-items:center;gap:12px">
-          ${renderChibiAvatarSvg({ id: UI.careerCreateName + UI.careerCreatePos, name: UI.careerCreateName, ovr: UI.careerCreateOrigin==='lottery'?74:68 }, '#8b5cf6', 72, { hot: true })}
+          ${renderChibiAvatarSvg({ id: (UI.careerCreateName || 'Star') + UI.careerCreatePos, name: UI.careerCreateName, ovr: prev.ovr }, '#8b5cf6', 72, { hot: roll.grade === 'S' || roll.grade === 'A' })}
           <div style="flex:1;min-width:0">
-            <span class="pill gold">🏀 MyCareer 傳奇啟程</span>
-            <div style="font-size:18px;font-weight:900;margin-top:4px;text-shadow:0 2px 6px rgba(0,0,0,0.8)">${UI.careerCreateName || '未來球星'}</div>
-            <div style="font-size:11px;color:#e2e8f0">${UI.careerCreatePos} • ${UI.careerCreateArch} • ${UI.careerCreateOrigin==='lottery'?'樂透新秀':'草根逆襲'}</div>
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+              <span class="pill" style="color:${roll.color};border-color:${roll.color}">筋骨 ${roll.grade}・${roll.label}</span>
+              <span class="pill gold">開局 OVR ${prev.ovr}</span>
+            </div>
+            <div style="font-size:18px;font-weight:900;margin-top:4px;text-shadow:0 2px 6px rgba(0,0,0,0.8)">${UI.careerCreateName || '未來球星'} <span class="tag">${posLabelStr}</span></div>
+            <div style="font-size:11px;color:#e2e8f0">球風：<strong>${prev.arch.name}</strong> • ${prev.height}cm / ${prev.weight}kg / 臂展${prev.wingspan}cm</div>
           </div>
         </div>
       </div>
+
       <div class="card" style="border-color:rgba(192,132,252,0.55)">
-        <div class="card-title"><span>✨ 創建你的專屬球星</span><span class="pill gold">傳承點數 ${LEGACY.legacyPoints}</span></div>
-        <div style="font-size:11px;color:var(--muted);margin-bottom:10px">
-          離線自動依 24 小時作息課表練球、自動推進賽程；退休或封存巔峰後，這名球員將永久加入「經理人模式」傳奇球員池支持你！
+        <div class="card-title">
+          <span>🎲 步驟一：骰骰子抽取先天筋骨</span>
+          <button class="btn btn-xs" style="background:linear-gradient(90deg,#8b5cf6,#ec4899)" onclick="rollCareerRpgPhysique(true)">🎲 重擲筋骨</button>
         </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid ${roll.color};margin-bottom:8px">
+          <div>
+            <div style="font-size:13px;font-weight:900;color:${roll.color}">【${roll.grade} 級】${roll.label}</div>
+            <div style="font-size:10px;color:#cbd5e1;margin-top:2px">
+              素胚身高 <strong>${roll.baseHeight}cm</strong> • 素胚體重 <strong>${roll.baseWeight}kg</strong> • 先天臂展差 <strong>+${roll.wsBonus}cm</strong>
+            </div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:10px;color:var(--muted)">潛力天花板</div>
+            <div style="font-size:16px;font-weight:900;color:var(--gold)">${roll.truePot + (UI.careerCreateUseLegacy && LEGACY.legacyPoints >= 10 ? 2 : 0)}</div>
+          </div>
+        </div>
+
         <div class="grid-2" style="margin-bottom:8px">
           <div><label style="font-size:11px;color:var(--muted)">球員姓名</label><input value="${UI.careerCreateName}" onchange="UI.careerCreateName=this.value"/></div>
           <div>
@@ -11450,43 +12553,109 @@ function renderCareerCreateScreen() {
             </select>
           </div>
         </div>
-        <div class="grid-2" style="margin-bottom:8px">
-          <div>
-            <label style="font-size:11px;color:var(--muted)">12 種特色球風</label>
-            <select onchange="UI.careerCreateArch=this.value;render()">
-              ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.careerCreateArch===a.name?'selected':''}>${a.name}</option>`).join('')}
-            </select>
-          </div>
-          <div>
-            <label style="font-size:11px;color:var(--muted)">體型基因偏好</label>
-            <select onchange="UI.careerCreateBody=this.value">
-              <option value="balanced" ${UI.careerCreateBody==='balanced'?'selected':''}>⚖️ 標準均衡</option>
-              <option value="tall" ${UI.careerCreateBody==='tall'?'selected':''}>🦒 高大長臂 (+身高/臂展)</option>
-              <option value="tank" ${UI.careerCreateBody==='tank'?'selected':''}>🦏 壯碩坦克 (+體重/終結)</option>
-              <option value="agile" ${UI.careerCreateBody==='agile'?'selected':''}>⚡ 輕盈敏捷 (+爆發/抄截)</option>
-            </select>
-          </div>
-        </div>
-        <div style="margin-bottom:10px">
-          <label style="font-size:11px;color:var(--muted)">開局出身路線</label>
+
+        <div style="margin-bottom:8px">
+          <label style="font-size:11px;color:var(--muted)">進聯盟起點路線（菜鳥低總評起步，靠訓練逐步成長）</label>
           <div class="grid-2" style="margin-top:4px">
-            <button onclick="UI.careerCreateOrigin='lottery';render()" style="text-align:left;padding:8px;border-radius:10px;cursor:pointer;border:1px solid ${UI.careerCreateOrigin==='lottery'?'var(--accent)':'var(--border)'};background:${UI.careerCreateOrigin==='lottery'?'var(--accent-soft)':'rgba(15,23,42,0.78)'};color:var(--text)">
-              <div style="font-size:12px;font-weight:800">🌟 樂透高順位新秀</div>
-              <div style="font-size:9px;color:var(--muted)">主聯盟起步・較高初始評分與代言</div>
-            </button>
             <button onclick="UI.careerCreateOrigin='undrafted';render()" style="text-align:left;padding:8px;border-radius:10px;cursor:pointer;border:1px solid ${UI.careerCreateOrigin==='undrafted'?'var(--accent)':'var(--border)'};background:${UI.careerCreateOrigin==='undrafted'?'var(--accent-soft)':'rgba(15,23,42,0.78)'};color:var(--text)">
-              <div style="font-size:12px;font-weight:800">🔥 落選草根逆襲</div>
-              <div style="font-size:9px;color:var(--muted)">次級 10 隊起步・體驗逆襲主聯盟</div>
+              <div style="font-size:12px;font-weight:800">🔥 次級聯賽／落選新秀</div>
+              <div style="font-size:9px;color:var(--muted)">T2 起步磨練・打出身價挑戰主聯盟</div>
+            </button>
+            <button onclick="UI.careerCreateOrigin='lottery';render()" style="text-align:left;padding:8px;border-radius:10px;cursor:pointer;border:1px solid ${UI.careerCreateOrigin==='lottery'?'var(--accent)':'var(--border)'};background:${UI.careerCreateOrigin==='lottery'?'var(--accent-soft)':'rgba(15,23,42,0.78)'};color:var(--text)">
+              <div style="font-size:12px;font-weight:800">🌟 主聯盟潛力新秀</div>
+              <div style="font-size:9px;color:var(--muted)">T1 板凳末端起步・直接面對頂級強度</div>
             </button>
           </div>
         </div>
+
         ${LEGACY.legacyPoints >= 10 ? `
-          <label style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;background:rgba(251,191,36,0.12);border:1px solid var(--gold);margin-bottom:10px;font-size:11px;cursor:pointer">
+          <label style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;background:rgba(251,191,36,0.12);border:1px solid var(--gold);font-size:11px;cursor:pointer">
             <input type="checkbox" style="width:auto" ${UI.careerCreateUseLegacy?'checked':''} onchange="UI.careerCreateUseLegacy=this.checked;render()"/>
-            <span>👑 消耗 <strong>10 傳承點數</strong> 啟用「世代傳承」（開局 OVR+3、潛力+2、終身訓練效率 +25%）</span>
+            <span>👑 消耗 <strong>10 傳承點數</strong> 啟用「世代傳承」（開局自由配點 +8、潛力上限 +2、訓練效率 +15%）</span>
           </label>
         ` : ''}
-        <button class="btn btn-block" onclick="startNewCareerIdle()">🚀 開啟純放置球員生涯</button>
+      </div>
+
+      <div class="card" style="border-color:rgba(251,191,36,0.55)">
+        <div class="card-title">
+          <span>🎯 步驟二：自由分配天賦點數</span>
+          <span class="pill ${remPts>0?'gold':'green'}" style="font-size:12px">剩餘 ${remPts} / ${totalPts} 點</span>
+        </div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:8px">
+          可自由加點「身高、體重」與「進攻／防守／體能／心智」16 項細分能力，親手塑造理想球員類型！
+        </div>
+
+        <div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:10px">
+          <button class="btn btn-sec btn-xs" style="border-color:var(--red);color:var(--red)" onclick="resetCareerRpgAlloc()">🔄 退回重配</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerRpgTemplate('shooter')">🎯 射手型</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerRpgTemplate('slasher')">⚡ 突破型</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerRpgTemplate('threeD')">🛡️ 3D鋒線</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerRpgTemplate('bigman')">🦍 禁區巨獸</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerRpgTemplate('allround')">⚖️ 全能型</button>
+        </div>
+
+        <!-- 體測加點區：身高 & 體重 -->
+        <div style="padding:8px 9px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.4);margin-bottom:10px">
+          <div style="font-size:11px;font-weight:800;color:var(--cyan);margin-bottom:6px">📏 身材體測加點（影響臂展、對抗與可打位置）</div>
+          <div class="grid-2">
+            <div style="padding:6px 8px;border-radius:8px;background:rgba(30,41,59,0.75)">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
+                <span>身高 <strong style="color:var(--gold)">${roll.curHeight} cm</strong></span>
+                <span style="font-size:9px;color:var(--muted)">已用 ${hCost} 點</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+                <button class="btn btn-sec btn-xs" ${roll.curHeight<=roll.baseHeight?'disabled':''} onclick="adjustCareerRpgHeight(-1)">-1cm</button>
+                <span style="font-size:9px;color:var(--cyan)">+${nextHStepCost}點/cm</span>
+                <button class="btn btn-xs" ${remPts<nextHStepCost||roll.curHeight>=222?'disabled':''} onclick="adjustCareerRpgHeight(1)">+1cm</button>
+              </div>
+            </div>
+
+            <div style="padding:6px 8px;border-radius:8px;background:rgba(30,41,59,0.75)">
+              <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:4px">
+                <span>體重 <strong style="color:var(--gold)">${roll.curWeight} kg</strong></span>
+                <span style="font-size:9px;color:var(--muted)">已用 ${wCost} 點</span>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px">
+                <button class="btn btn-sec btn-xs" ${(roll.curWeight<=roll.baseWeight && remPts<1)||roll.curWeight<=66?'disabled':''} onclick="adjustCareerRpgWeight(-2)">-2kg</button>
+                <span style="font-size:9px;color:var(--cyan)">1點/2kg</span>
+                <button class="btn btn-xs" ${(roll.curWeight>=roll.baseWeight && remPts<1)||roll.curWeight>=132?'disabled':''} onclick="adjustCareerRpgWeight(2)">+2kg</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 四大領域 16 項細分能力配點 -->
+        ${CAREER_RPG_CATEGORIES.map(cat => `
+          <div style="margin-bottom:9px">
+            <div style="font-size:11px;font-weight:800;color:${cat.color};margin-bottom:5px">${cat.title}</div>
+            <div class="grid-2">
+              ${cat.items.map(it => {
+                const baseV = roll.baseStats[it.key] || 45;
+                const addV = roll.alloc[it.key] || 0;
+                const finalV = prev.stats[it.key];
+                const canAdd = remPts >= 1 && (baseV + addV) < 74;
+                const canSub = addV > 0;
+                return `
+                  <div style="padding:6px 8px;border-radius:9px;background:rgba(15,23,42,0.82);border:1px solid ${addV>0?'rgba(251,191,36,0.45)':'var(--border)'}">
+                    <div style="display:flex;justify-content:space-between;align-items:center">
+                      <strong style="font-size:11px">${it.label}</strong>
+                      <span style="font-size:12px;font-weight:900;color:${addV>0?'var(--gold)':'#f8fafc'}">${finalV}${addV>0?` <span style="font-size:9px;color:var(--green)">(+${addV})</span>`:''}</span>
+                    </div>
+                    <div style="font-size:9px;color:var(--muted);margin:2px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${it.desc}</div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px">
+                      <button class="btn btn-sec btn-xs" style="flex:1" ${!canSub?'disabled':''} onclick="adjustCareerRpgStat('${it.key}', -1)">-1</button>
+                      <button class="btn btn-xs" style="flex:1" ${!canAdd?'disabled':''} onclick="adjustCareerRpgStat('${it.key}', 1)">+1</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+
+        <button class="btn btn-block" style="margin-top:6px;background:linear-gradient(90deg,var(--accent),#eab308);color:#020617;font-weight:900;font-size:14px" onclick="startNewCareerIdle()">
+          🚀 確認配點並開啟球員生涯（開局 OVR ${prev.ovr}）
+        </button>
       </div>
 
       ${LEGACY.players.length > 0 ? `
@@ -11504,6 +12673,7 @@ function renderCareerCreateScreen() {
 function renderCareerIdleApp() {
   syncPortraitBgStage();
   if (!C) { renderCareerCreateScreen(); return; }
+  ensureCareerStatsShape();
   const p = C.player;
   const role = getCareerRole(p.ovr);
   const ss = C.seasonStats;
@@ -11647,12 +12817,46 @@ function renderCareerIdleApp() {
           </div>
         ` : ''}
 
+        <div class="grid-2" style="margin-bottom:6px">
+          <button class="btn btn-sec btn-xs" style="border-color:var(--cyan);color:var(--cyan)" onclick="showCareerSeasonAnalyticsModal()">📊 本季完整數據分析</button>
+          <button class="btn btn-sec btn-xs" style="border-color:var(--gold);color:var(--gold)" ${!C.lastBox?'disabled':''} onclick="showCareerBoxScoreModal('${C.lastBox?C.lastBox.id:''}')">📋 上場單場數據</button>
+        </div>
+
         <div class="grid-3">
           <button class="btn btn-sec btn-xs" style="border-color:var(--cyan);color:var(--cyan)" ${C.phase!=='regular'||(C.explorePoints||0)<=0?'disabled':''} onclick="exploreCareerOpportunity()">🎲 機緣探索(${C.explorePoints||0})</button>
           <button class="btn btn-sec btn-xs" onclick="snapshotPeakToLegacyNow()">📸 封存巔峰卡片</button>
           <button class="btn btn-sec btn-xs" style="border-color:var(--gold);color:var(--gold)" onclick="retireCareerPlayer(false)">🕊️ ${p.age>=34?'榮耀退休':'提前退休'}</button>
         </div>
+
+        ${C.lastBox ? `
+          <div style="margin-top:9px;padding:8px 9px;border-radius:10px;background:rgba(15,23,42,0.82);border:1px solid ${C.lastBox.won?'rgba(52,211,153,0.4)':'rgba(248,113,113,0.4)'};display:flex;justify-content:space-between;align-items:center;gap:6px">
+            <div style="font-size:11px;min-width:0">
+              <div>
+                <strong style="color:${C.lastBox.won?'var(--green)':'var(--red)'}">${C.lastBox.won?'勝':'負'}</strong>
+                S${C.lastBox.season} G${C.lastBox.gameNum} ${C.lastBox.myTeamAbbr} ${C.lastBox.myScore}:${C.lastBox.oppScore} ${C.lastBox.oppAbbr}
+                <span class="tag gold">評價 ${C.lastBox.gradeLetter}</span>
+              </div>
+              <div style="font-size:10px;color:#cbd5e1;margin-top:2px">
+                <strong style="color:var(--gold)">${C.lastBox.pts}分</strong> ${C.lastBox.reb}板 ${C.lastBox.ast}助 ${C.lastBox.stl}抄 ${C.lastBox.blk}阻 (${C.lastBox.fgm}/${C.lastBox.fga}投 • ${C.lastBox.tpm}/${C.lastBox.tpa}三)
+              </div>
+            </div>
+            <button class="btn btn-sec btn-xs" onclick="showCareerBoxScoreModal('${C.lastBox.id}')">📋 詳情</button>
+          </div>
+        ` : ''}
       </div>
+
+      ${(C.gameLogs || []).length > 1 ? `
+        <div class="card">
+          <div class="card-title"><span>🗂️ 近期單場 Box Score（點擊查看明細）</span><span class="pill">${C.gameLogs.length}場</span></div>
+          <div style="display:flex;gap:6px;overflow-x:auto;padding-bottom:4px">
+            ${C.gameLogs.slice(0, 12).map(g => `
+              <button class="btn btn-sec btn-xs" style="white-space:nowrap;border-color:${g.won?'rgba(52,211,153,0.42)':'rgba(248,113,113,0.42)'}" onclick="showCareerBoxScoreModal('${g.id}')">
+                G${g.gameNum} ${g.won?'W':'L'} ${g.pts}分/${g.reb}板/${g.ast}助
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
 
       <div class="card">
         <div class="card-title"><span>📜 生涯動態日誌</span><span class="pill">總得分 ${C.careerTotals.pts}</span></div>
@@ -11663,17 +12867,31 @@ function renderCareerIdleApp() {
     `;
   } else if (UI.careerTab === 'train') {
     const sch = C.schedule;
+    const softM = C.seasonAttrUps >= 32 ? 2.6 : C.seasonAttrUps >= 22 ? 1.55 : 1.0;
+    const avgCost = (ks) => Math.round(getCareerAttrXpCost(Math.round(ks.reduce((a,k)=>a+(p.stats[k]||60),0)/ks.length)) * softM);
+    const offNeed  = avgCost(['three','mid','fin','play']);
+    const defNeed  = avgCost(['perDef','rimDef','reb','steal']);
+    const physNeed = avgCost(['ath','stamina','strength','agility']);
+    const iqNeed   = avgCost(['iq','clutch','workEthic','composure']);
     const rows = [
-      ['off', '🎯 進攻投射特訓', '提升三分、中距離與近框終結', Math.round(C.xp.off), 'var(--gold)'],
-      ['def', '🛡️ 防守體能特訓', '提升單防、護框、籃板、抄截與爆發', Math.round(C.xp.def), 'var(--cyan)'],
-      ['iq',  '🧠 球商組織研讀', '提升組織控場、籃球智商與體力續航', Math.round(C.xp.iq), '#a78bfa'],
-      ['rest','🛌 物理恢復與睡眠', '降低比賽疲勞、預防拉傷（建議 ≥20%）', null, 'var(--green)']
+      ['off',  '🎯 進攻技術特訓', `三分、中距離、近框與組織（約 ${Math.round(C.xp.off)}/${offNeed} XP）`, Math.round((C.xp.off/offNeed)*100), 'var(--gold)'],
+      ['def',  '🛡️ 防守技術特訓', `外線單防、護框、籃板與抄截（約 ${Math.round(C.xp.def)}/${defNeed} XP）`, Math.round((C.xp.def/defNeed)*100), 'var(--cyan)'],
+      ['phys', '⚡ 身體體能特訓', `爆發速度、續航、核心對抗與敏捷（約 ${Math.round(C.xp.phys||0)}/${physNeed} XP）`, Math.round(((C.xp.phys||0)/physNeed)*100), '#fb923c'],
+      ['iq',   '🧠 心理心智研讀', `球商、大心臟、自律苦練與冷靜（約 ${Math.round(C.xp.iq)}/${iqNeed} XP）`, Math.round((C.xp.iq/iqNeed)*100), '#c084fc'],
+      ['rest', '🛌 物理恢復與睡眠', '降低比賽疲勞、預防拉傷（高強度訓練建議 ≥25%）', null, 'var(--green)']
     ];
     const s = p.stats, caps = p.statCaps || {};
+    const wrkPct = Math.round(clampF(((s.workEthic || 60) - 50) * 0.5, -5, 25));
     bodyHtml += `
       <div class="card">
         <div class="card-title"><span>📅 24 小時日常課表配比（總和 100%）</span><span class="pill gold" style="cursor:pointer" onclick="openCareerSpeedModal()">流速 ${ts.timeScale}x • 效率 ×${(gymCur.mult * ts.trainRateMult).toFixed(2)} ⚙️</span></div>
-        <div style="font-size:10px;color:var(--muted);margin-bottom:8px">關閉網頁離線期間會依下列配比自動累積訓練經驗與恢復體力：</div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:6px">
+          涵蓋「籃球攻防＋身體體能＋心理心智」四大訓練模組；「自律苦練 (${s.workEthic||60})」目前提供訓練轉化 <strong style="color:var(--green)">${wrkPct>=0?'+':''}${wrkPct}%</strong>。
+        </div>
+        <div style="font-size:10px;color:var(--cyan);margin-bottom:8px;padding:5px 8px;border-radius:8px;background:rgba(15,23,42,0.75);border:1px solid var(--border)">
+          📈 本季成長：OVR <strong>${C.seasonStartOvr}→${p.ovr}</strong> • 已升 <strong>${C.seasonAttrUps}</strong> 點屬性
+          ${C.seasonAttrUps>=32?'<span class="tag warn">本季已達成長疲乏(2.6x耗材)</span>':C.seasonAttrUps>=22?'<span class="tag gold">本季高強度成長(1.55x耗材)</span>':'<span class="tag green">高效成長期</span>'}
+        </div>
         <div class="grid-4" style="margin-bottom:10px">
           <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('scorer')">🎯 得分王</button>
           <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('threeD')">🛡️ 3D側翼</button>
@@ -11686,7 +12904,7 @@ function renderCareerIdleApp() {
               <div><strong style="font-size:12px;color:${col}">${lbl}</strong><div style="font-size:9px;color:var(--muted)">${desc}</div></div>
               <div style="display:flex;align-items:center;gap:5px">
                 <button class="btn btn-sec btn-xs" onclick="adjustCareerSchedule('${k}', -5)">-5%</button>
-                <strong style="min-width:34px;text-align:center;font-size:12px">${sch[k]}%</strong>
+                <strong style="min-width:34px;text-align:center;font-size:12px">${sch[k] || 0}%</strong>
                 <button class="btn btn-sec btn-xs" onclick="adjustCareerSchedule('${k}', 5)">+5%</button>
               </div>
             </div>
@@ -11698,7 +12916,7 @@ function renderCareerIdleApp() {
       <div class="card">
         <div class="card-title"><span>⚡ 已習得特殊能力（青特 / 金特 / 紅特）</span><span class="pill">${ensurePlayerSpecialTraits(p).length} 項</span></div>
         ${ensurePlayerSpecialTraits(p).length === 0 ? `
-          <div style="font-size:11px;color:var(--muted)">目前尚未習得特殊能力。推進賽程或點擊「🎲 機緣探索」即可觸發實況野球風奇遇，習得青特、進化金特，或注意避開負面紅特！</div>
+          <div style="font-size:11px;color:var(--muted)">目前尚未習得特殊能力。推進賽程或點擊「🎲 機緣探索」即可觸發奇遇，習得青特、進化金特，或注意避開負面紅特！</div>
         ` : ensurePlayerSpecialTraits(p).map(tid => {
           const tr = POWER_PRO_TRAITS[tid];
           if (!tr) return '';
@@ -11714,21 +12932,45 @@ function renderCareerIdleApp() {
         }).join('')}
       </div>
 
+      ${(() => {
+        const progs = Object.entries(C.traitProgress || {}).filter(([k, v]) => v > 0 && POWER_PRO_TRAITS[k]);
+        if (!progs.length) return '';
+        return `
+          <div class="card" style="padding:10px">
+            <div class="card-title"><span>🔥 實戰特質領悟進度（達 3/3 正式覺醒或進化金特）</span></div>
+            ${progs.map(([tid, cnt]) => `
+              <div class="bar-wrap">
+                <div class="bar-head"><span>${getTraitTagHtml(tid, true)}</span><strong>${cnt} / 3</strong></div>
+                <div class="bar-bg"><div class="bar-fill" style="width:${Math.round((cnt/3)*100)}%;background:var(--gold)"></div></div>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      })()}
+
       <div class="card">
-        <div class="card-title"><span>📊 12 項屬性與單項潛力天花板</span><span class="pill">潛力 ${p.truePot}</span></div>
-        ${renderPlayerRadarSvg(s, caps)}
-        <div class="grid-2">
-          ${[
-            ['終結',s.fin,caps.fin],['中距',s.mid,caps.mid],['三分',s.three,caps.three],['組織',s.play,caps.play],
-            ['單防',s.perDef,caps.perDef],['護框',s.rimDef,caps.rimDef],['籃板',s.reb,caps.reb],['抄截',s.steal,caps.steal],
-            ['身材',s.size,s.size],['體能',s.ath,caps.ath],['球商',s.iq,caps.iq],['續航',s.stamina,caps.stamina]
-          ].map(([l, v, c]) => `
-            <div class="bar-wrap">
-              <div class="bar-head"><span>${l}</span><strong>${v} <span style="font-size:9px;color:var(--muted)">/上限${c??v}</span></strong></div>
-              <div class="bar-bg"><div class="bar-fill" style="width:${v}%;background:${v>=85?'var(--gold)':v>=75?'var(--cyan)':'#64748b'}"></div></div>
-            </div>
-          `).join('')}
+        <div class="card-title"><span>📊 16 項細分能力與單項潛力天花板</span><span class="pill">潛力 ${p.truePot}</span></div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:6px">
+          體測檔案：<strong>${p.height} cm</strong> • <strong>${p.weight} kg</strong> • 臂展 <strong>${p.wingspan} cm</strong> • 體型對抗 <strong>${s.size}</strong>
         </div>
+        ${renderPlayerRadarSvg(s, caps)}
+        ${CAREER_RPG_CATEGORIES.map(cat => `
+          <div style="margin-top:8px">
+            <div style="font-size:11px;font-weight:800;color:${cat.color};margin-bottom:4px">${cat.title}</div>
+            <div class="grid-2">
+              ${cat.items.map(it => {
+                const v = s[it.key] ?? 50;
+                const c = caps[it.key] ?? v;
+                return `
+                  <div class="bar-wrap">
+                    <div class="bar-head"><span>${it.label}</span><strong>${v} <span style="font-size:9px;color:var(--muted)">/上限${c}</span></strong></div>
+                    <div class="bar-bg"><div class="bar-fill" style="width:${v}%;background:${v>=85?'var(--gold)':v>=72?'var(--cyan)':'#64748b'}"></div></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
       </div>
     `;
   } else if (UI.careerTab === 'team') {
@@ -11750,16 +12992,42 @@ function renderCareerIdleApp() {
       </div>
 
       <div class="card">
-        <div class="card-title"><span>👔 現任私人專家團隊</span></div>
+        <div class="card-title"><span>💎 職業生涯高階投資與療程</span><span class="pill gold">現金 $${C.cash.toFixed(1)}M</span></div>
+        <div class="p-row" style="padding:7px 9px">
+          <div style="flex:1">
+            <div style="font-size:12px;font-weight:800">✈️ 海外名師特訓營 <span class="tag">${C.campUsedSeason>=1?'本季已參加':'每季限 1 次'}</span></div>
+            <div style="font-size:10px;color:var(--muted)">大幅注入攻防與球商 XP 並降低疲勞 15%</div>
+          </div>
+          <button class="btn btn-xs" ${C.campUsedSeason>=1||C.cash<8?'disabled':''} onclick="buyCareerOverseasCamp()">$8.0M</button>
+        </div>
+        <div class="p-row" style="padding:7px 9px">
+          <div style="flex:1">
+            <div style="font-size:12px;font-weight:800">🧬 頂級高壓氧運動療程</div>
+            <div style="font-size:10px;color:var(--muted)">立刻清除所有疲勞並讓目前傷病痊癒（疲勞 ${Math.round(C.fatigue)}% / 傷缺 ${C.injury}場）</div>
+          </div>
+          <button class="btn btn-xs" ${C.cash<3.5||(C.fatigue<10&&C.injury<=0)?'disabled':''} onclick="buyCareerHyperbaricTherapy()">$3.5M</button>
+        </div>
+        <div class="p-row" style="padding:7px 9px">
+          <div style="flex:1">
+            <div style="font-size:12px;font-weight:800">💼 個人簽名鞋與商業品牌 <span class="pill">Lv.${C.brandLv}/5</span></div>
+            <div style="font-size:10px;color:var(--muted)">每級永久提升場均代言收益 +$0.045M、人氣 +5（目前 $${C.endorsementPerGame.toFixed(3)}M/場）</div>
+          </div>
+          <button class="btn btn-xs" ${C.brandLv>=5||C.cash<(14+C.brandLv*8)?'disabled':''} onclick="investCareerPersonalBrand()">${C.brandLv>=5?'滿級':`$${14+C.brandLv*8}M`}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>👔 現任私人專家團隊</span><span class="pill">休賽季續約支薪</span></div>
         ${crewSlots.map(([k, lbl, desc]) => {
           const m = C.crew[k];
           const gm = getStaffGradeMeta(m.rating);
+          const ann = getCareerCrewAnnualCost(m);
           return `
             <div class="p-row" style="padding:7px 9px">
               <div class="ovr-badge" style="color:${gm.color};border-color:${gm.color};font-size:13px">${m.grade}</div>
               <div style="flex:1;min-width:0">
                 <div style="font-size:12px;font-weight:800">${lbl}：${m.name} (${m.rating})</div>
-                <div style="font-size:10px;color:var(--muted)">${m.trait?`<span class="tag gold">${m.trait}</span>`:''}${desc}</div>
+                <div style="font-size:10px;color:var(--muted)">${m.trait?`<span class="tag gold">${m.trait}</span>`:''}${desc} • 續約 ${ann>0?`$${ann}M/季`:'免費'}</div>
               </div>
             </div>
           `;
@@ -11770,16 +13038,21 @@ function renderCareerIdleApp() {
         <div class="card-title"><span>🤝 聘請更強私人專家</span></div>
         ${(C.crewMarket || []).map(c => {
           const gm = getStaffGradeMeta(c.rating);
+          const slotKey = c.role === 'trainer' ? 'shootCoach' : c.role === 'medical' ? 'physio' : 'agent';
+          const cur = C.crew[slotKey];
+          const diff = cur ? (c.rating - cur.rating) : c.rating;
           const roleLbl = c.role === 'trainer' ? '🎯 投籃教練' : c.role === 'medical' ? '🩺 體能防護' : '🤝 經紀人';
           const fee = Math.round(c.salary * 1.2 * 10) / 10;
+          const ann = getCareerCrewAnnualCost(c);
           return `
             <div class="p-row" style="padding:7px 9px">
               <div class="ovr-badge" style="color:${gm.color};border-color:${gm.color};font-size:13px">${c.grade}</div>
               <div style="flex:1;min-width:0">
                 <div style="font-size:12px;font-weight:800">${c.name} <span class="tag">${roleLbl}</span> ${c.trait?`<span class="tag gold">${c.trait}</span>`:''}</div>
-                <div style="font-size:10px;color:var(--muted)">評分 ${c.rating} • 聘金 $${fee}M</div>
+                <div style="font-size:10px;color:var(--muted)">評分 ${c.rating} • 聘金 $${fee}M • 續約 $${ann}M/季</div>
+                ${cur ? `<div style="font-size:10px;margin-top:2px;color:${diff>=0?'var(--green)':'var(--red)'}">現任：${cur.name} (${cur.grade}/${cur.rating}) → ${diff>=0?`+${diff} ⬆️`:`${diff} ⬇️ 降級`}</div>` : ''}
               </div>
-              <button class="btn btn-xs" onclick="hireCareerCrew('${c.id}')">聘請</button>
+              <button class="btn btn-xs" onclick="confirmHireCareerCrewModal('${c.id}')">${cur?'更換':'聘請'}</button>
             </div>
           `;
         }).join('')}
@@ -11909,7 +13182,7 @@ function render() {
         <div class="card">
           <div class="card-title">
             <span>賽季指揮中心 • ${G.season===0?'創隊休賽季':'S'+G.season}</span>
-            <span class="pill">${user.tier===1?`主聯盟 ${user.conf}`:'次級聯盟 T2'}</span>
+            <button class="btn btn-sec btn-xs" style="border-color:var(--cyan);color:var(--cyan)" onclick="showGmSeasonAnalyticsModal()">📊 本季完整分析</button>
           </div>
           <div class="grid-4" style="margin-bottom:8px">
             <div class="stat-box"><div class="stat-lbl">戰績</div><div class="stat-val">${user.wins}-${user.losses}</div></div>
@@ -12623,8 +13896,9 @@ function render() {
                   <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:800">${c.name} <span class="tag">${STAFF_ROLES[c.role].name}</span> ${c.trait?`<span class="tag gold">${c.trait}</span>`:''}</div>
                     <div style="font-size:10px;color:var(--muted)">能力 ${c.rating} • ${c.age}歲 • ${c.years}年約 $${signFee}M/季${buyoutFee>0?` (含買斷$${buyoutFee}M)`:''}</div>
+                    ${cur ? `<div style="font-size:10px;margin-top:2px;color:${c.rating>=cur.rating?'var(--green)':'var(--red)'}">現任：${cur.name} (${cur.grade}/${cur.rating}) → ${c.rating>=cur.rating?`+${c.rating-cur.rating} ⬆️`:`${c.rating-cur.rating} ⬇️ 降級`}</div>` : `<div style="font-size:10px;margin-top:2px;color:var(--cyan)">現任：空缺</div>`}
                   </div>
-                  <button class="btn btn-xs" onclick="hireStaffMember('${c.id}')">聘用</button>
+                  <button class="btn btn-xs" onclick="confirmHireStaffModal('${c.id}')">${cur?'更換':'聘用'}</button>
                 </div>
               `;
             }).join('')}
@@ -12793,7 +14067,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 16.4！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 16.6！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -12828,7 +14102,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 16.4 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 16.6 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
