@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 16.2 籃球經理人",
+  "name": "HoopGM 16.4 籃球經理人",
   "short_name": "HoopGM",
-  "description": "實況野球風三色特殊能力（青特/金特/紅特）與生涯隨機機緣事件、跨模式傳奇繼承版",
+  "description": "Q版卡通直式實戰籃球視覺版（9:16主場與訓練場、3:4爆扣與冠軍特寫、2.5D直式半場球場與全聯盟Q版頭像）",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

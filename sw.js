@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hoopgm-cache-v16.2';
+const CACHE_NAME = 'hoopgm-cache-v16.4';
 const CORE_ASSETS = [
   './',
   './index.html',
