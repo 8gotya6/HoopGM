@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 15.4 籃球經理人 (球團常態營收、門票與贊助合約版)</title>
+  <title>HoopGM 16.2 籃球經理人 (實況野球風特殊能力與生涯隨機機緣版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -443,8 +443,22 @@ let UI = {
   opsTacticKey: 'pickRoll',
   opsTrainPid: '',
   opsTrainFocus: 'shoot',
+  appMode: localStorage.getItem('hoopgm_app_mode_v1') || 'gm', // 'gm' | 'career'
+  careerTab: 'home', // 'home' | 'train' | 'team' | 'legacy'
+  careerCreateName: '林宇軒',
+  careerCreatePos: 'PG',
+  careerCreateArch: '雙能衛得分手',
+  careerCreateBody: 'balanced', // balanced | tall | tank | agile
+  careerCreateOrigin: 'lottery', // lottery | undrafted
+  careerCreateUseLegacy: false,
   faPosFilter: 'ALL',
+  faArchFilter: 'ALL',
   faSort: 'ovr',
+  draftPosFilter: 'ALL',
+  draftArchFilter: 'ALL',
+  targetScoutPos: 'ALL',
+  targetScoutArch: '頂級3D側翼',
+  targetScoutDest: 'fa', // 'fa' | 'draft'
   draftAuto: false,
   initMode: 'expansion', // 'expansion' (擴編新軍白手起家) | 'fantasy' (30隊S型夢幻選秀)
   fantasyDraft: null,
@@ -1792,7 +1806,7 @@ function evaluateLineup(team) {
       if (pct > 0) {
         const w = pct / 100;
         const fitPen = getPosFitPenalty(p, pos);
-        weightedOvr += (p.ovr + (p.formMod || 0) * 0.75 - fitPen) * w;
+        weightedOvr += (p.ovr + (p.formMod || 0) * 0.75 + calcGmTraitPowBonus(p) - fitPen) * w;
         weightedThree += p.stats.three * w;
         weightedH += (p.height || 200) * w;
         weightedWs += (p.wingspan || 210) * w;
@@ -3651,10 +3665,15 @@ function renderLiveCoachModal() {
 
 const ALL_TACTIC_KEYS = ['fastBreak', 'pickRoll', 'threePt', 'inside', 'manToMan', 'zone', 'fullPress'];
 const SCOUT_TIERS = {
-  brief:    { name: '簡略報告', hours: 0.5, cost: 0.5, winBoost: 1.5, revealTactic: false, counterMult: 1.0, aceNerf: 0,    desc: '快速掌握基本輪換與得分點（勝率加成 +1.5%）' },
-  standard: { name: '一般情蒐', hours: 2.0, cost: 1.5, winBoost: 3.0, revealTactic: true,  counterMult: 1.15, aceNerf: 0,   desc: '揭露對手預設攻防戰術（勝率加成 +3.0%）' },
-  deep:     { name: '深入拆解', hours: 5.0, cost: 3.0, winBoost: 4.8, revealTactic: true,  counterMult: 1.35, aceNerf: 0.03, desc: '放大我方戰術克制效果＋輕度限制王牌（+4.8%）' },
-  complete: { name: '完整劇本', hours: 8.0, cost: 5.0, winBoost: 6.5, revealTactic: true,  counterMult: 1.55, aceNerf: 0.06, desc: '全方位鎖死對手頭號球星與進攻體系（+6.5%）' }
+  brief:    { name: '簡略報告', hours: 0.5, cost: 0.1, instantCost: 0.8, winBoost: 1.5, revealTactic: false, counterMult: 1.0, aceNerf: 0,    desc: '快速掌握基本輪換與得分點（勝率 +1.5%）' },
+  standard: { name: '一般情蒐', hours: 2.0, cost: 0.2, instantCost: 1.8, winBoost: 3.0, revealTactic: true,  counterMult: 1.15, aceNerf: 0,   desc: '揭露對手預設攻防戰術（勝率 +3.0%）' },
+  deep:     { name: '深入拆解', hours: 5.0, cost: 0.4, instantCost: 3.5, winBoost: 4.8, revealTactic: true,  counterMult: 1.35, aceNerf: 0.03, desc: '放大戰術克制效果＋輕度限制王牌（+4.8%）' },
+  complete: { name: '完整劇本', hours: 8.0, cost: 0.6, instantCost: 5.5, winBoost: 6.5, revealTactic: true,  counterMult: 1.55, aceNerf: 0.06, desc: '全方位鎖死對手頭號球星與體系（+6.5%）' }
+};
+
+const PROSPECT_TIERS = {
+  draft:    { name: '🎓 提前考察下屆新秀', shortName: '🎓 提前考察新秀', hours: 4.0, cost: 0.2, instantCost: 1.8, desc: '隨機解鎖 2 名下屆選秀新秀的真實潛力與單項微光' },
+  overseas: { name: '🌐 海外與發展聯盟尋寶', shortName: '🌐 海外尋寶挖角', hours: 6.0, cost: 0.4, instantCost: 3.2, desc: '派球探赴海外挖角 1 名高潛力隱藏好手進入自由市場' }
 };
 
 function resetNewcomerTacticFam(p) {
@@ -3980,10 +3999,33 @@ function settleSeasonRevenueAndSponsor() {
 }
 
 
+function getOpsTimeScale() {
+  if (!G) return 1;
+  const v = Number(G.opsTimeScale);
+  return Number.isFinite(v) && v >= 0.25 && v <= 60 ? v : 1;
+}
+
+function setOpsTimeScale(newScale) {
+  if (!G) return;
+  const oldScale = getOpsTimeScale();
+  const clamped = Math.round(clampF(Number(newScale) || 1, 0.25, 60) * 10) / 10;
+  G.opsTimeScale = clamped;
+  const now = Date.now();
+  Object.values(G.staffTasks || {}).forEach(t => {
+    if (!t || t.endTime <= now) return;
+    const remMs = t.endTime - now;
+    const newRemMs = Math.max(3000, Math.round(remMs * (oldScale / clamped)));
+    t.endTime = now + newRemMs;
+    t.durationMs = Math.max(t.durationMs ? Math.round(t.durationMs * (oldScale / clamped)) : newRemMs, newRemMs);
+  });
+  saveGame(); render();
+}
+
 function ensureOpsState() {
   if (!G) return;
   ensureStaffSystem();
   ensureFinanceState();
+  if (!Number.isFinite(G.opsTimeScale)) G.opsTimeScale = 1;
   if (!G.staffTasks || typeof G.staffTasks !== 'object') G.staffTasks = {};
   if (!G.tacticLevels || typeof G.tacticLevels !== 'object') {
     G.tacticLevels = {};
@@ -4077,6 +4119,11 @@ function fmtOfflineDuration(ms) {
 function calcSpeedUpCost(task) {
   const remMs = Math.max(0, (task.endTime || 0) - Date.now());
   if (remMs <= 0) return 0;
+  if (task.meta && Number.isFinite(task.meta.instantCost) && Number.isFinite(task.meta.baseCost)) {
+    const surcharge = Math.max(0.5, task.meta.instantCost - task.meta.baseCost);
+    const ratio = clampF(remMs / Math.max(1, task.durationMs || 1), 0.15, 1.0);
+    return Math.max(0.4, Math.round(surcharge * ratio * 10) / 10);
+  }
   const remHours = remMs / 3600000;
   return Math.max(0.5, Math.round(remHours * 0.6 * 10) / 10);
 }
@@ -4104,14 +4151,13 @@ function startStaffTask(dept, payload = {}) {
     const opp = getNextOpponent();
     if (!opp) return alert('目前非例行賽階段，無下一戰對手可調查。');
     const tier = SCOUT_TIERS[payload.tier] || SCOUT_TIERS.standard;
-    // 情蒐數據中心等級縮短耗時（每級 -10%）
     const stfS = getStaff('scout');
     const speedMult = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.42, 1.30);
     hours = Math.round(tier.hours * speedMult * 10) / 10;
-    cost = tier.cost;
+    cost = payload.instant ? tier.instantCost : tier.cost;
     title = `🔍 ${tier.name}：vs ${opp.name}`;
     desc = tier.desc;
-    meta = { oppId: opp.id, oppName: opp.name, tierKey: payload.tier || 'standard' };
+    meta = { oppId: opp.id, oppName: opp.name, tierKey: payload.tier || 'standard', baseCost: tier.cost, instantCost: tier.instantCost };
   } else if (dept === 'coach') {
     const tk = payload.tacticKey || UI.opsTacticKey || 'pickRoll';
     const curLv = (G.tacticLevels[tk]?.lv || 1);
@@ -4157,20 +4203,30 @@ function startStaffTask(dept, payload = {}) {
     meta = { pid: p.id, pName: p.name, focus };
   } else if (dept === 'prospect') {
     const mode = payload.mode || 'overseas';
-    const speedMult = Math.max(0.6, 1 - ((G.facilities.analytics || 1) - 1) * 0.08);
-    if (mode === 'draft') {
-      hours = Math.round(4.0 * speedMult * 10) / 10;
-      cost = 1.5;
-      title = '🎓 球探提前考察下屆新秀';
-      desc = '隨機解鎖 2 名下屆選秀新秀的真實潛力與單項微光';
-      meta = { mode: 'draft' };
-    } else {
-      hours = Math.round(6.0 * speedMult * 10) / 10;
-      cost = 2.5;
-      title = '🌐 海外與發展聯盟尋寶';
-      desc = '派球探赴海外挖角 1 名高潛力隱藏好手進入自由市場';
-      meta = { mode: 'overseas' };
-    }
+    const pt = PROSPECT_TIERS[mode] || PROSPECT_TIERS.overseas;
+    const stfS = getStaff('scout');
+    const speedMult = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.45, 1.30);
+    hours = Math.round(pt.hours * speedMult * 10) / 10;
+    cost = payload.instant ? pt.instantCost : pt.cost;
+    title = pt.name;
+    desc = pt.desc;
+    meta = { mode, baseCost: pt.cost, instantCost: pt.instantCost };
+  } else if (dept === 'targetScout') {
+    const pos = payload.pos || UI.targetScoutPos || 'ALL';
+    const archName = payload.archName || UI.targetScoutArch || ARCHETYPES[0].name;
+    const dest = payload.dest || UI.targetScoutDest || 'fa';
+    const stfS = getStaff('scout');
+    const speedMult = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.45, 1.30);
+    const baseCost = 0.3, instantCost = 2.4;
+    hours = Math.round(3.0 * speedMult * 10) / 10;
+    cost = payload.instant ? instantCost : baseCost;
+    const destLbl = dest === 'draft' ? '選秀池鎖定' : '自由市場尋才';
+    const posLbl = pos === 'ALL' ? '不限位置' : pos;
+    title = `🎯 定向球探 (${destLbl})：${posLbl}・${archName}`;
+    desc = dest === 'draft'
+      ? `於下屆選秀名單鎖定並試訓符合「${posLbl}／${archName}」的新秀`
+      : `發掘符合「${posLbl}／${archName}」的即戰力或潛力球員投入自由市場`;
+    meta = { pos, archName, dest, baseCost, instantCost };
   } else if (dept === 'pr') {
     const mode = payload.mode || 'sponsor';
     if (mode === 'sponsor') {
@@ -4197,10 +4253,14 @@ function startStaffTask(dept, payload = {}) {
   if (cost > 0 && user.cash < cost) return alert(`營運現金不足 $${cost}M！（目前 $${user.cash}M）`);
   if (cost > 0) user.cash = Math.round((user.cash - cost) * 10) / 10;
 
-  const durationMs = Math.round(hours * 3600000);
+  const durationMs = Math.max(5000, Math.round((hours * 3600000) / getOpsTimeScale()));
   G.staffTasks[dept] = {
-    dept, title, desc, startTime: now, endTime: now + durationMs, durationMs, meta
+    dept, title, desc, startTime: now, endTime: payload.instant ? (now - 1000) : (now + durationMs), durationMs, meta
   };
+  if (payload.instant) {
+    claimStaffTask(dept);
+    return;
+  }
   saveGame(); render();
 }
 
@@ -4300,16 +4360,80 @@ function claimStaffTask(dept) {
       addNews('聯盟焦點', msg, '', 'user', p.id);
     }
   } else if (dept === 'prospect') {
+    const stfS = getStaff('scout');
     if (m.mode === 'draft' && G.draft && G.draft.prospects) {
+      const err = stfS.meta.err;
       const un = G.draft.prospects.filter(x => !x.scouted).slice(0, 2);
-      un.forEach(p => { p.scouted = true; p.scoutPotMin = clamp(p.truePot - 1, 55, 99); p.scoutPotMax = clamp(p.truePot + 1, 58, 99); });
-      msg = un.length ? `🎓 球探提前考察完成！已解鎖 ${un.map(x => `${x.name}(潛${x.truePot})`).join('、')} 真實潛力！` : '本屆新秀皆已考察完畢！';
+      un.forEach(p => { p.scouted = true; p.scoutPotMin = clamp(p.truePot - err, 55, 99); p.scoutPotMax = clamp(p.truePot + err, 58, 99); });
+      msg = un.length ? `🎓 球探考察完成（${stfS.name} ${stfS.grade}）！已試訓 ${un.map(x => `${x.name}(預估潛力 ${x.scoutPotMin}~${x.scoutPotMax})`).join('、')}！` : '本屆新秀皆已考察完畢！';
     } else {
-      const gem = genPlayer({ targetOvr: rand(71, 78), age: rand(20, 25), truePot: rand(83, 91), region: pick(REGIONS.slice(1)) });
+      const ovrMin = stfS.rating >= 90 ? 74 : stfS.rating >= 75 ? 71 : 67;
+      const potMin = stfS.rating >= 90 ? 85 : stfS.rating >= 75 ? 82 : 76;
+      const gem = genPlayer({ targetOvr: rand(ovrMin, ovrMin + 6), age: rand(20, 25), truePot: rand(potMin, potMin + 7), region: pick(REGIONS.slice(1)) });
       gem.salary = Math.min(gem.salary, 4.5); gem.years = 2; gem.isOverseasStar = true;
       G.faPool.unshift(gem);
-      msg = `🌐 海外尋寶成功！發掘 ${gem.pos} ${gem.name} (OVR ${gem.ovr}/潛${gem.truePot}) 已進入自由市場待簽！`;
+      msg = `🌐 海外尋寶成功（${stfS.name} ${stfS.grade}）！發掘 ${gem.pos} ${gem.name} (OVR ${gem.ovr}/潛${gem.truePot}) 已進入自由市場待簽！`;
       addNews('選秀動態', msg, '請至「市場 → 自由市場」查看並簽下！', null, gem.id);
+    }
+  } else if (dept === 'targetScout') {
+    const stfS = getStaff('scout');
+    const wantArch = ARCHETYPES.find(a => a.name === m.archName) || pick(ARCHETYPES);
+    const misDrift = stfS.rating < 65 && Math.random() < 0.25;
+    const actualArch = misDrift ? pick(ARCHETYPES) : wantArch;
+    const pickTargetPos = () => (m.pos && m.pos !== 'ALL') ? m.pos : pick(actualArch.pos);
+
+    if (m.dest === 'draft' && G.draft && Array.isArray(G.draft.prospects)) {
+      const err = stfS.meta.err;
+      let matches = G.draft.prospects.filter(p =>
+        p.arch === wantArch.name && (m.pos === 'ALL' || hasPos(p, m.pos))
+      );
+      // 若本屆選秀池中符合該球風與位置的新秀不足 2 人，球探額外從全球發掘 1~2 名該風格隱藏新秀補入選秀池！
+      let addedNew = 0;
+      while (matches.length < 2) {
+        const tgtOvr = stfS.rating >= 90 ? rand(70, 77) : stfS.rating >= 75 ? rand(67, 74) : rand(63, 70);
+        const tgtPot = stfS.rating >= 90 ? rand(84, 93) : stfS.rating >= 75 ? rand(79, 88) : rand(74, 83);
+        const np = genPlayer({
+          pos: pickTargetPos(), arch: actualArch, age: rand(19, 21),
+          targetOvr: tgtOvr, truePot: tgtPot, isRookie: true, scoutErr: err
+        });
+        np.salary = rand(25, 60) / 10; np.years = 4; np.contractType = 'RFA新秀約';
+        G.draft.prospects.unshift(np);
+        matches.unshift(np);
+        addedNew++;
+      }
+      const locked = matches.slice(0, 3);
+      locked.forEach(p => {
+        p.scouted = true;
+        p.scoutTargeted = true;
+        p.scoutPotMin = clamp(p.truePot - err, 55, 99);
+        p.scoutPotMax = clamp(p.truePot + err, 58, 99);
+      });
+      // 將定向鎖定的新秀置頂，選秀時一眼就能找到
+      const lockedSet = new Set(locked.map(x => x.id));
+      G.draft.prospects = [...locked, ...G.draft.prospects.filter(x => !lockedSet.has(x.id))];
+      msg = `🎯 定向選秀鎖定完成（${stfS.name} ${stfS.grade}）！已鎖定 ${locked.length} 名「${m.pos==='ALL'?'不限':m.pos}／${m.archName}」新秀：${locked.map(x => `${x.name}(OVR ${x.ovr}/潛${x.scoutPotMin}~${x.scoutPotMax})`).join('、')}${addedNew>0?`（含球探新發掘 ${addedNew} 名隱藏新秀）`:''}！`;
+      addNews('選秀動態', `🎯 選秀定向鎖定：${m.archName} (${locked.length}人)`, msg, 'user', locked[0]?.id);
+    } else {
+      // 自由市場定向尋才：發掘 2 名符合該位置與球風的球員置頂投入自由市場
+      const found = [];
+      const count = stfS.rating >= 85 ? 2 : (Math.random() < 0.7 ? 2 : 1);
+      for (let i = 0; i < count; i++) {
+        const ovrLo = stfS.rating >= 92 ? 75 : stfS.rating >= 80 ? 72 : stfS.rating >= 68 ? 69 : 65;
+        const potLo = stfS.rating >= 92 ? 83 : stfS.rating >= 80 ? 79 : 74;
+        const fp = genPlayer({
+          pos: pickTargetPos(),
+          arch: i === 0 ? actualArch : wantArch,
+          age: rand(21, 29),
+          targetOvr: rand(ovrLo, ovrLo + 7),
+          truePot: rand(potLo, potLo + 8)
+        });
+        fp.scoutTargeted = true;
+        fp.years = rand(1, 3);
+        G.faPool.unshift(fp);
+        found.push(fp);
+      }
+      msg = `🎯 自由市場定向尋才完成（${stfS.name} ${stfS.grade}）！已發掘 ${found.map(x => `${x.pos} ${x.name}(OVR ${x.ovr}/${x.arch}/$${x.salary}M)`).join('、')} 並置頂於自由市場！${misDrift?'（低評級球探報告略有偏差）':''}`;
+      addNews('交易簽約', `🎯 球探定向尋才：發掘 ${found.length} 名「${m.archName}」好手`, msg, 'user', found[0]?.id);
     }
   } else if (dept === 'pr') {
     if (m.mode === 'sponsor') {
@@ -6732,6 +6856,7 @@ function showPlayerModal(pid) {
       ${p.unicornTag ? `<span class="tag gold" style="background:rgba(168,85,247,0.28);color:#e9d5ff;border:1px solid rgba(192,132,252,0.5)">${p.unicornTag}</span>` : ''}
       ${p.physTrait ? `<span class="tag gold">🧬 ${p.physTrait}</span>` : ''}
       ${p.badge ? `<span class="tag gold">★ ${p.badge}</span>` : ''}
+      ${ensurePlayerSpecialTraits(p).map(tid => getTraitTagHtml(tid, true)).join('')}
       <span class="tag">球權 ${p.usage}%</span>
       <span class="tag">${p.contractType} $${p.salary}M (${p.years}年)</span>
       ${p.ntc ? `<span class="tag warn">不可交易(NTC)</span>` : ''}
@@ -6959,8 +7084,11 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 15.4 創隊 (雙模式)</div>
-        ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 16.2 創隊</div>
+        <div style="display:flex;align-items:center;gap:5px">
+          ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M/$${cap}M</span>` : `<span class="pill gold">夢幻選秀</span>`}
+          <button class="btn btn-sec btn-xs" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff" onclick="switchAppMode('career')">🌟 球員生涯</button>
+        </div>
       </div>
     </div>
     <div class="container">
@@ -7189,13 +7317,24 @@ function renderOffseasonCard(user) {
           我方本屆順位：${userPickSlots.map(s => `第${s.round}輪#${s.pickNo}${s.traded?`(自${s.origAbbr})`:''}`).join('、') || '無（已全數交易）'}
         </div>
         <button class="btn btn-block" style="margin-bottom:10px" onclick="startDraftDay()">✅ 完成球探確認，進入選秀日 →</button>
+        <div class="grid-2" style="margin-bottom:8px">
+          <select style="font-size:11px;padding:6px" onchange="UI.draftPosFilter=this.value;render()">
+            <option value="ALL" ${UI.draftPosFilter==='ALL'?'selected':''}>位置：全部</option>
+            ${POSITIONS.map(pos => `<option value="${pos}" ${UI.draftPosFilter===pos?'selected':''}>${pos}</option>`).join('')}
+          </select>
+          <select style="font-size:11px;padding:6px" onchange="UI.draftArchFilter=this.value;render()">
+            <option value="ALL" ${UI.draftArchFilter==='ALL'?'selected':''}>球風：全部</option>
+            <option value="__TARGETED__" ${UI.draftArchFilter==='__TARGETED__'?'selected':''}>🎯 只看定向鎖定</option>
+            ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.draftArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
+          </select>
+        </div>
         <div style="max-height:42vh;overflow-y:auto">
-          ${d.prospects.slice(0, 35).map((p, idx) => `
-            <div class="p-row">
+          ${d.prospects.filter(p => (UI.draftPosFilter==='ALL'||hasPos(p,UI.draftPosFilter)) && (UI.draftArchFilter==='ALL'||(UI.draftArchFilter==='__TARGETED__'?p.scoutTargeted:p.arch===UI.draftArchFilter))).slice(0, 40).map((p, idx) => `
+            <div class="p-row" style="border-color:${p.isLegacyCareer?'rgba(192,132,252,0.7)':p.scoutTargeted?'var(--gold)':'var(--border)'}">
               <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
               <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                <div style="font-size:12px;font-weight:800">預測#${idx+1} ${p.name} (${formatPos(p)}/${p.age}歲) ${p.unicornTag && p.scouted ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : ''}</div>
-                <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • ${p.regionLabel} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
+                <div style="font-size:12px;font-weight:800">預測#${idx+1} ${p.name} (${formatPos(p)}/${p.age}歲) ${p.isLegacyCareer?'<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">🌟自培傳奇</span>':''}${p.scoutTargeted?'<span class="tag gold">🎯定向鎖定</span>':''}${p.unicornTag && p.scouted ? `<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">${p.unicornTag}</span>` : ''}</div>
+                <div style="font-size:10px;color:var(--muted)">${p.arch} • ${p.height}cm/展${p.wingspan} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
               </div>
               <button class="btn btn-sec btn-xs" ${p.scouted||G.scoutPoints<=0?'disabled':''} onclick="scoutProspect('${p.id}')">${p.scouted?'已考察':'🔍試訓'}</button>
             </div>
@@ -7225,13 +7364,24 @@ function renderOffseasonCard(user) {
               ${d.log.slice(0, 10).map(l => `<div>#${l.pickNo} <strong>${l.teamName}</strong> 選中 ${l.player.pos} ${l.player.name} (${l.player.ovr}/${l.player.height}cm)</div>`).join('')}
             </div>
           ` : ''}
+          <div class="grid-2" style="margin-bottom:6px">
+            <select style="font-size:11px;padding:5px" onchange="UI.draftPosFilter=this.value;render()">
+              <option value="ALL" ${UI.draftPosFilter==='ALL'?'selected':''}>位置：全部</option>
+              ${POSITIONS.map(pos => `<option value="${pos}" ${UI.draftPosFilter===pos?'selected':''}>${pos}</option>`).join('')}
+            </select>
+            <select style="font-size:11px;padding:5px" onchange="UI.draftArchFilter=this.value;render()">
+              <option value="ALL" ${UI.draftArchFilter==='ALL'?'selected':''}>球風：全部</option>
+              <option value="__TARGETED__" ${UI.draftArchFilter==='__TARGETED__'?'selected':''}>🎯 只看定向鎖定</option>
+              ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.draftArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
+            </select>
+          </div>
           <div style="max-height:38vh;overflow-y:auto">
-            ${d.prospects.slice(0, 24).map(p => `
-              <div class="p-row">
+            ${d.prospects.filter(p => (UI.draftPosFilter==='ALL'||hasPos(p,UI.draftPosFilter)) && (UI.draftArchFilter==='ALL'||(UI.draftArchFilter==='__TARGETED__'?p.scoutTargeted:p.arch===UI.draftArchFilter))).slice(0, 32).map(p => `
+              <div class="p-row" style="border-color:${p.isLegacyCareer?'rgba(192,132,252,0.7)':p.scoutTargeted?'var(--gold)':'var(--border)'}">
                 <div class="ovr-badge" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
                 <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                  <div style="font-size:12px;font-weight:800">${p.name} (${formatPos(p)}/${p.age}歲) <span class="tag">${p.regionLabel}</span></div>
-                  <div style="font-size:10px;color:var(--muted)">${p.height}cm/${p.weight}kg/展${p.wingspan} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
+                  <div style="font-size:12px;font-weight:800">${p.name} (${formatPos(p)}/${p.age}歲) ${p.isLegacyCareer?'<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">🌟自培傳奇</span>':''}${p.scoutTargeted?'<span class="tag gold">🎯定向鎖定</span>':''}<span class="tag">${p.arch}</span></div>
+                  <div style="font-size:10px;color:var(--muted)">${p.height}cm/展${p.wingspan} • 潛力:${p.scoutPotMin}~${p.scoutPotMax} ${p.scouted?'✅':''}</div>
                 </div>
                 <button class="btn btn-xs" ${!isUserTurn?'disabled':''} onclick="userDraftPick('${p.id}')">選中</button>
               </div>
@@ -7780,7 +7930,19 @@ function renderNewsView() {
 function renderInSeasonFaView() {
   const user = getUserTeam(), cap = getCapInfo(user);
   let pool = (G.faPool || []).filter(p => UI.faPosFilter === 'ALL' || hasPos(p, UI.faPosFilter));
-  pool.sort((a, b) => UI.faSort==='ovr' ? b.ovr-a.ovr : UI.faSort==='pot' ? b.truePot-a.truePot : UI.faSort==='phys' ? (b.height+b.wingspan)-(a.height+a.wingspan) : a.salary-b.salary);
+  if (UI.faArchFilter === '__TARGETED__') pool = pool.filter(p => p.scoutTargeted);
+  else if (UI.faArchFilter === '__LEGACY__') pool = pool.filter(p => p.isLegacyCareer);
+  else if (UI.faArchFilter !== 'ALL') pool = pool.filter(p => p.arch === UI.faArchFilter);
+
+  pool.sort((a, b) => {
+    // 優先將球探定向發掘與自培傳奇排在最前方，方便精準簽約
+    const pA = (a.isLegacyCareer ? 2 : 0) + (a.scoutTargeted ? 1 : 0);
+    const pB = (b.isLegacyCareer ? 2 : 0) + (b.scoutTargeted ? 1 : 0);
+    if (pA !== pB) return pB - pA;
+    return UI.faSort==='ovr' ? b.ovr-a.ovr : UI.faSort==='pot' ? b.truePot-a.truePot : UI.faSort==='phys' ? (b.height+b.wingspan)-(a.height+a.wingspan) : a.salary-b.salary;
+  });
+
+  const targetedCnt = (G.faPool || []).filter(p => p.scoutTargeted).length;
 
   return `
     <div class="card">
@@ -7788,27 +7950,42 @@ function renderInSeasonFaView() {
         <span>💼 自由市場待命池（共 ${(G.faPool||[]).length} 人）</span>
         <span class="pill ${cap.activeCount>=MAX_REGULAR_ROSTER?'red':'green'}">名單 ${cap.activeCount}/${G.phase==='offseason'?MAX_CAMP_ROSTER:MAX_REGULAR_ROSTER}</span>
       </div>
-      <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
-        包含落選新秀、被裁球員、海外好手與季中買斷老將，季中隨時可用空間、MLE 或底薪($2M)撈寶！
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:8px;font-size:11px;color:var(--muted)">
+        <span>含定向球探發掘、自培傳奇、落選新秀與買斷老將</span>
+        <button class="btn btn-sec btn-xs" onclick="UI.tab='finance';UI.financeSub='ops';render()">🎯 派球探找指定球風</button>
       </div>
       <div class="subtabs">
         ${['ALL',...POSITIONS].map(pos => `<button class="subtab ${UI.faPosFilter===pos?'active':''}" onclick="UI.faPosFilter='${pos}';render()">${pos==='ALL'?'全部':pos}</button>`).join('')}
       </div>
-      <select style="margin-bottom:8px" onchange="UI.faSort=this.value;render()">
-        <option value="ovr" ${UI.faSort==='ovr'?'selected':''}>排序：總評高→低</option>
-        <option value="pot" ${UI.faSort==='pot'?'selected':''}>排序：潛力上限</option>
-        <option value="phys" ${UI.faSort==='phys'?'selected':''}>排序：身高／臂展</option>
-        <option value="sal" ${UI.faSort==='sal'?'selected':''}>排序：年薪低→高</option>
-      </select>
+      <div class="grid-2" style="margin-bottom:8px">
+        <select onchange="UI.faArchFilter=this.value;render()">
+          <option value="ALL" ${UI.faArchFilter==='ALL'?'selected':''}>全部球風原型</option>
+          <option value="__TARGETED__" ${UI.faArchFilter==='__TARGETED__'?'selected':''}>🎯 只看球探定向 (${targetedCnt})</option>
+          <option value="__LEGACY__" ${UI.faArchFilter==='__LEGACY__'?'selected':''}>🌟 只看自培傳奇</option>
+          ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.faArchFilter===a.name?'selected':''}>${a.name}</option>`).join('')}
+        </select>
+        <select onchange="UI.faSort=this.value;render()">
+          <option value="ovr" ${UI.faSort==='ovr'?'selected':''}>排序：總評高→低</option>
+          <option value="pot" ${UI.faSort==='pot'?'selected':''}>排序：潛力上限</option>
+          <option value="phys" ${UI.faSort==='phys'?'selected':''}>排序：身高／臂展</option>
+          <option value="sal" ${UI.faSort==='sal'?'selected':''}>排序：年薪低→高</option>
+        </select>
+      </div>
       <div style="max-height:52vh;overflow-y:auto">
-        ${pool.slice(0, 35).map(p => {
+        ${pool.length === 0 ? `<div style="font-size:12px;color:var(--muted);text-align:center;padding:18px 0">目前自由市場沒有符合此篩選條件的球員，可點擊右上「🎯 派球探找指定球風」立即發掘！</div>` : pool.slice(0, 40).map(p => {
           const price = Math.round(p.salary * 0.72 * 10) / 10;
+          const borderCol = p.isLegacyCareer ? 'rgba(192,132,252,0.7)' : p.scoutTargeted ? 'rgba(251,191,36,0.55)' : 'var(--border)';
           return `
-            <div class="p-row">
+            <div class="p-row" style="border-color:${borderCol}">
               <div class="ovr-badge ${p.ovr>=82?'ovr-gold':p.ovr>=75?'ovr-cyan':''}" style="cursor:pointer" onclick="showPlayerModal('${p.id}')">${p.ovr}</div>
               <div style="flex:1;min-width:0;cursor:pointer" onclick="showPlayerModal('${p.id}')">
-                <div style="font-size:12px;font-weight:800">${p.name} <span class="tag">${formatPos(p)}</span> ${p.isBuyout?'<span class="tag gold">買斷老將</span>':p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}</div>
-                <div style="font-size:10px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • ${p.arch}</div>
+                <div style="font-size:12px;font-weight:800">
+                  ${p.name} <span class="tag">${formatPos(p)}</span>
+                  ${p.isLegacyCareer?'<span class="tag" style="background:rgba(168,85,247,0.28);color:#e9d5ff">🌟自培傳奇</span>':''}
+                  ${p.scoutTargeted?'<span class="tag gold">🎯定向推薦</span>':''}
+                  ${p.isBuyout?'<span class="tag gold">買斷老將</span>':p.isUndrafted?'<span class="tag green">落選秀</span>':p.isOverseasStar?'<span class="tag gold">海外明星</span>':''}
+                </div>
+                <div style="font-size:10px;color:#cbd5e1">${p.height}cm/${p.weight}kg/展${p.wingspan} • <strong>${p.arch}</strong></div>
                 <div style="font-size:10px;color:var(--muted)">${p.age}歲 • 潛力:${p.truePot} • 季中價 $${price}M</div>
               </div>
               <div style="display:flex;flex-direction:column;gap:3px">
@@ -7826,8 +8003,2038 @@ function renderInSeasonFaView() {
   `;
 }
 
+
+// =========================================================================
+// ===== HoopGM 16.0: Shared Legacy Player Pool & Pure Idle MyCareer Mode ==
+// =========================================================================
+
+const CAREER_SAVE_KEY = 'hoopgm_career_idle_v1';
+const LEGACY_POOL_KEY = 'hoopgm_legacy_pool_v1';
+const APP_MODE_KEY = 'hoopgm_app_mode_v1';
+
+
+// =========================================================================
+// ===== HoopGM 16.2: Power Pros Special Traits (青特 / 金特 / 紅特) =======
+// =========================================================================
+
+const POWER_PRO_TRAITS = {
+  // ===== 投射類 =====
+  blue_catch_shoot: {
+    id: 'blue_catch_shoot', name: '接球就投', tier: 'blue', cat: '投射',
+    upgradesTo: 'gold_logo_range', conflicts: ['red_choker'],
+    desc: '無球跑位接球出手節奏極佳（生涯得分 +5%、三分命中提升；總管戰力 +0.35）',
+    career: { ptsMult: 1.05, epmAdd: 0.35 },
+    gm: { powAdd: 0.35, threeAdd: 2 }
+  },
+  gold_logo_range: {
+    id: 'gold_logo_range', name: '🌟超次元射程', tier: 'gold', cat: '投射',
+    replaces: 'blue_catch_shoot', conflicts: ['red_choker'],
+    desc: '【金特】Logo 區超遠距離也能精準發砲，拉開全場空間（生涯得分 +12%、全隊空間 +4；總管戰力 +0.9）',
+    career: { ptsMult: 1.12, epmAdd: 0.85, teamStrAdd: 1 },
+    gm: { powAdd: 0.9, threeAdd: 4 }
+  },
+  blue_mid_maestro: {
+    id: 'blue_mid_maestro', name: '中距離大師', tier: 'blue', cat: '投射',
+    upgradesTo: 'gold_unstoppable',
+    desc: '急停跳投與背身翻身手感穩定（生涯得分 +4%、EPM +0.3；總管戰力 +0.35）',
+    career: { ptsMult: 1.04, epmAdd: 0.3 },
+    gm: { powAdd: 0.35 }
+  },
+  gold_unstoppable: {
+    id: 'gold_unstoppable', name: '🌟無解單打王', tier: 'gold', cat: '投射',
+    replaces: 'blue_mid_maestro',
+    desc: '【金特】無視防守干擾的頂級一對一得分機器（生涯得分 +11%、EPM +0.8；總管戰力 +0.85）',
+    career: { ptsMult: 1.11, epmAdd: 0.8 },
+    gm: { powAdd: 0.85 }
+  },
+
+  // ===== 切入終結類 =====
+  blue_acrobat: {
+    id: 'blue_acrobat', name: '空中拉桿', tier: 'blue', cat: '終結',
+    upgradesTo: 'gold_posterizer',
+    desc: '對抗後仍能變換出手角度完成上籃（生涯得分 +4%、EPM +0.3；總管戰力 +0.35）',
+    career: { ptsMult: 1.04, epmAdd: 0.3 },
+    gm: { powAdd: 0.35 }
+  },
+  gold_posterizer: {
+    id: 'gold_posterizer', name: '🌟隔扣摧毀者', tier: 'gold', cat: '終結',
+    replaces: 'blue_acrobat',
+    desc: '【金特】摧毀禁區護框的暴力終結者，引爆全場士氣（生涯得分 +10%、人氣成長加快；總管戰力 +0.85）',
+    career: { ptsMult: 1.10, epmAdd: 0.75, fanBonus: 1 },
+    gm: { powAdd: 0.85 }
+  },
+  blue_foul_artist: {
+    id: 'blue_foul_artist', name: '買犯高手', tier: 'blue', cat: '終結',
+    upgradesTo: 'gold_whistle_magnet',
+    desc: '善於製造身體接觸站上罰球線（生涯得分 +4%；總管戰力 +0.3）',
+    career: { ptsMult: 1.04, epmAdd: 0.25 },
+    gm: { powAdd: 0.3 }
+  },
+  gold_whistle_magnet: {
+    id: 'gold_whistle_magnet', name: '🌟哨音寵兒', tier: 'gold', cat: '終結',
+    replaces: 'blue_foul_artist',
+    desc: '【金特】聯盟頂級造犯規大師，穩定罰球取分（生涯得分 +10%、EPM +0.75；總管戰力 +0.8）',
+    career: { ptsMult: 1.10, epmAdd: 0.75 },
+    gm: { powAdd: 0.8 }
+  },
+
+  // ===== 組織球商類 =====
+  blue_floor_general: {
+    id: 'blue_floor_general', name: '球場指揮官', tier: 'blue', cat: '組織',
+    upgradesTo: 'gold_maestro_brain', conflicts: ['red_ball_hog'],
+    desc: '掌控全場節奏並活絡隊友走位（生涯助攻 +12%、球隊戰力 +1；總管戰力 +0.4）',
+    career: { astMult: 1.12, epmAdd: 0.4, teamStrAdd: 1 },
+    gm: { powAdd: 0.4 }
+  },
+  gold_maestro_brain: {
+    id: 'gold_maestro_brain', name: '🌟全知視野', tier: 'gold', cat: '組織',
+    replaces: 'blue_floor_general', conflicts: ['red_ball_hog'],
+    desc: '【金特】洞悉場上十人動向的傳球宗師（生涯助攻 +24%、球隊戰力 +2；總管戰力 +0.95）',
+    career: { astMult: 1.24, epmAdd: 0.9, teamStrAdd: 2 },
+    gm: { powAdd: 0.95 }
+  },
+
+  // ===== 防守籃板類 =====
+  blue_perimeter_lock: {
+    id: 'blue_perimeter_lock', name: '外線大鎖', tier: 'blue', cat: '防守',
+    upgradesTo: 'gold_clamps_god',
+    desc: '橫移腳步緊貼持球者（生涯抄截 +18%、EPM +0.4；總管戰力 +0.4）',
+    career: { stlMult: 1.18, epmAdd: 0.4 },
+    gm: { powAdd: 0.4 }
+  },
+  gold_clamps_god: {
+    id: 'gold_clamps_god', name: '🌟窒息結界', tier: 'gold', cat: '防守',
+    replaces: 'blue_perimeter_lock',
+    desc: '【金特】令對手王牌苦不堪言的頂級外線鎖死（生涯抄截 +35%、EPM +0.95；總管戰力 +0.95）',
+    career: { stlMult: 1.35, epmAdd: 0.95 },
+    gm: { powAdd: 0.95 }
+  },
+  blue_rim_protector: {
+    id: 'blue_rim_protector', name: '禁飛區守護', tier: 'blue', cat: '防守',
+    upgradesTo: 'gold_block_party',
+    desc: '精準判斷起跳時機守護籃框（生涯阻攻 +20%、EPM +0.4；總管戰力 +0.4）',
+    career: { blkMult: 1.20, epmAdd: 0.4 },
+    gm: { powAdd: 0.4 }
+  },
+  gold_block_party: {
+    id: 'gold_block_party', name: '🌟遮天蔽日', tier: 'gold', cat: '防守',
+    replaces: 'blue_rim_protector',
+    desc: '【金特】徹底封鎖禁區上空的護框神獸（生涯阻攻 +40%、EPM +0.95；總管戰力 +0.95）',
+    career: { blkMult: 1.40, epmAdd: 0.95 },
+    gm: { powAdd: 0.95 }
+  },
+  blue_rebound_hound: {
+    id: 'blue_rebound_hound', name: '籃板嗅覺', tier: 'blue', cat: '防守',
+    upgradesTo: 'gold_board_king',
+    desc: '預判長籃板落點積極卡位（生涯籃板 +12%、EPM +0.35；總管戰力 +0.35）',
+    career: { rebMult: 1.12, epmAdd: 0.35 },
+    gm: { powAdd: 0.35 }
+  },
+  gold_board_king: {
+    id: 'gold_board_king', name: '🌟籃板支配者', tier: 'gold', cat: '防守',
+    replaces: 'blue_rebound_hound',
+    desc: '【金特】制霸攻防兩端籃板的怪獸（生涯籃板 +24%、EPM +0.85；總管戰力 +0.85）',
+    career: { rebMult: 1.24, epmAdd: 0.85 },
+    gm: { powAdd: 0.85 }
+  },
+
+  // ===== 體能、心態與場外青特／金特 =====
+  blue_ironman: {
+    id: 'blue_ironman', name: '鐵人', tier: 'blue', cat: '體能',
+    upgradesTo: 'gold_indestructible', conflicts: ['red_glass_body'],
+    desc: '耐操抗疲勞，極少因小傷缺陣（比賽疲勞 -25%、受傷機率減半）',
+    career: { fatMult: 0.75, injMult: 0.5 },
+    gm: { powAdd: 0.25 }
+  },
+  gold_indestructible: {
+    id: 'gold_indestructible', name: '🌟金剛不壞', tier: 'gold', cat: '體能',
+    replaces: 'blue_ironman', conflicts: ['red_glass_body'],
+    desc: '【金特】鋼鐵般的身體素質，全勤出賽毫不疲倦（比賽疲勞 -45%、傷病近乎免疫；總管戰力 +0.6）',
+    career: { fatMult: 0.55, injMult: 0.15, epmAdd: 0.3 },
+    gm: { powAdd: 0.6 }
+  },
+  blue_clutch: {
+    id: 'blue_clutch', name: '大心臟', tier: 'blue', cat: '心態',
+    upgradesTo: 'gold_ice_veins', conflicts: ['red_choker'],
+    desc: '越到比賽關鍵時刻越冷靜果斷（生涯 EPM +0.4、團隊勝率微幅提升；總管戰力 +0.4）',
+    career: { ptsMult: 1.03, epmAdd: 0.4 },
+    gm: { powAdd: 0.4 }
+  },
+  gold_ice_veins: {
+    id: 'gold_ice_veins', name: '🌟冷血殺手', tier: 'gold', cat: '心態',
+    replaces: 'blue_clutch', conflicts: ['red_choker'],
+    desc: '【金特】流著冰水的關鍵時刻終結者，高張力大賽戰力爆發（生涯得分 +8%、EPM +0.9；總管戰力 +0.95）',
+    career: { ptsMult: 1.08, epmAdd: 0.9 },
+    gm: { powAdd: 0.95 }
+  },
+  blue_gym_rat: {
+    id: 'blue_gym_rat', name: '訓練狂熱', tier: 'blue', cat: '養成',
+    conflicts: ['red_slacker'],
+    desc: '每天最早到球館報到的苦練典範（離線課表訓練經驗 +22%）',
+    career: { trainMult: 1.22 },
+    gm: { powAdd: 0.25 }
+  },
+  blue_fan_darling: {
+    id: 'blue_fan_darling', name: '人氣寵兒', tier: 'blue', cat: '商業',
+    desc: '親民魅力與華麗球風深受球迷喜愛（商業代言收入 +25%、人氣成長加快）',
+    career: { endorseMult: 1.25, fanBonus: 1 },
+    gm: { powAdd: 0.2 }
+  },
+
+  // ===== 負面特殊能力（紅特：可透過心理諮商或正面機緣消除） =====
+  red_glass_body: {
+    id: 'red_glass_body', name: '玻璃體質', tier: 'red', cat: '負面',
+    conflicts: ['blue_ironman', 'gold_indestructible'],
+    desc: '【紅特】身體恢復速度慢且容易拉傷（比賽疲勞 +30%、受傷機率 ×2.2；總管戰力 -0.45）',
+    career: { fatMult: 1.30, injMult: 2.2 },
+    gm: { powAdd: -0.45 }
+  },
+  red_choker: {
+    id: 'red_choker', name: '關鍵軟手', tier: 'red', cat: '負面',
+    conflicts: ['blue_clutch', 'gold_ice_veins', 'blue_catch_shoot', 'gold_logo_range'],
+    desc: '【紅特】高壓時刻容易手緊失準（生涯得分 -6%、EPM -0.55；總管戰力 -0.55）',
+    career: { ptsMult: 0.94, epmAdd: -0.55 },
+    gm: { powAdd: -0.55 }
+  },
+  red_ball_hog: {
+    id: 'red_ball_hog', name: '黏球黑洞', tier: 'red', cat: '負面',
+    conflicts: ['blue_floor_general', 'gold_maestro_brain'],
+    desc: '【紅特】過度沉迷單打忽略空檔隊友（生涯助攻 -22%、團隊戰力 -1；總管戰力 -0.5）',
+    career: { astMult: 0.78, epmAdd: -0.4, teamStrAdd: -1 },
+    gm: { powAdd: -0.5 }
+  },
+  red_foul_prone: {
+    id: 'red_foul_prone', name: '犯規麻煩', tier: 'red', cat: '負面',
+    desc: '【紅特】防守習慣不佳容易吞下無謂犯規（生涯 EPM -0.45；總管戰力 -0.4）',
+    career: { epmAdd: -0.45 },
+    gm: { powAdd: -0.4 }
+  },
+  red_slacker: {
+    id: 'red_slacker', name: '怠惰習慣', tier: 'red', cat: '負面',
+    conflicts: ['blue_gym_rat'],
+    desc: '【紅特】作息鬆散影響自主訓練成效（離線課表訓練經驗 -20%）',
+    career: { trainMult: 0.80 },
+    gm: { powAdd: -0.3 }
+  },
+  red_moody: {
+    id: 'red_moody', name: '情緒化', tier: 'red', cat: '負面',
+    desc: '【紅特】順風神勇、逆風易受情緒影響（高疲勞或落後時表現下滑；總管戰力 -0.4）',
+    career: { ptsMult: 0.96, epmAdd: -0.4 },
+    gm: { powAdd: -0.4 }
+  }
+};
+
+function ensurePlayerSpecialTraits(p) {
+  if (!p) return [];
+  if (!Array.isArray(p.specialTraits)) p.specialTraits = [];
+  p.specialTraits = p.specialTraits.filter(id => !!POWER_PRO_TRAITS[id]);
+  return p.specialTraits;
+}
+
+function getTraitTagHtml(tid, clickable = true) {
+  const tr = POWER_PRO_TRAITS[tid];
+  if (!tr) return '';
+  const style = tr.tier === 'gold'
+    ? 'background:linear-gradient(90deg,rgba(251,191,36,0.34),rgba(245,158,11,0.22));color:#fde68a;border:1px solid rgba(251,191,36,0.75);box-shadow:0 0 8px rgba(251,191,36,0.22)'
+    : tr.tier === 'red'
+      ? 'background:rgba(248,113,113,0.20);color:#fca5a5;border:1px solid rgba(248,113,113,0.55)'
+      : 'background:rgba(56,189,248,0.18);color:#7dd3fc;border:1px solid rgba(56,189,248,0.48)';
+  const clickAttr = clickable ? `style="${style};cursor:pointer" onclick="event.stopPropagation();alert('${tr.name}：${tr.desc}')"` : `style="${style}"`;
+  return `<span class="tag" ${clickAttr}>${tr.name}</span>`;
+}
+
+// 實況野球式特殊能力取得／進化／衝突抵銷規則
+function grantPlayerSpecialTrait(p, traitId) {
+  const tr = POWER_PRO_TRAITS[traitId];
+  if (!p || !tr) return { status: 'none', msg: '' };
+  const list = ensurePlayerSpecialTraits(p);
+
+  // 1) 若已有相同特質，檢查是否可進化成金特！
+  if (list.includes(traitId)) {
+    if (tr.upgradesTo && POWER_PRO_TRAITS[tr.upgradesTo] && !list.includes(tr.upgradesTo)) {
+      const idx = list.indexOf(traitId);
+      const goldTr = POWER_PRO_TRAITS[tr.upgradesTo];
+      list[idx] = goldTr.id;
+      return { status: 'upgraded', trait: goldTr, msg: `✨ 特質突破進化！【${tr.name}】覺醒為金特【${goldTr.name}】！` };
+    }
+    return { status: 'duplicate', trait: tr, msg: `已擁有【${tr.name}】，心得更加純熟！` };
+  }
+
+  // 2) 若獲得青特，但身上已有其上位金特，則不降級
+  if (tr.upgradesTo && list.includes(tr.upgradesTo)) {
+    const goldTr = POWER_PRO_TRAITS[tr.upgradesTo];
+    return { status: 'already_gold', trait: goldTr, msg: `已擁有更上位金特【${goldTr.name}】！` };
+  }
+
+  // 3) 若獲得金特，自動取代其下位青特
+  if (tr.replaces && list.includes(tr.replaces)) {
+    const idx = list.indexOf(tr.replaces);
+    list.splice(idx, 1);
+  }
+
+  // 4) 若與現有相反特質衝突（例如 鐵人 vs 玻璃體質、大心臟 vs 關鍵軟手），會先互相抵銷！
+  if (Array.isArray(tr.conflicts)) {
+    for (const cid of tr.conflicts) {
+      const cIdx = list.indexOf(cid);
+      if (cIdx !== -1) {
+        const oppTr = POWER_PRO_TRAITS[cid];
+        list.splice(cIdx, 1);
+        if (tr.tier === 'red') {
+          return { status: 'neutralized', trait: oppTr, msg: `⚖️ 負面影響抵銷了原有的正面特質【${oppTr.name}】！` };
+        } else {
+          return { status: 'cured', trait: oppTr, msg: `💚 正面特質成功洗掉了負面紅特【${oppTr.name}】！` };
+        }
+      }
+    }
+  }
+
+  list.push(traitId);
+  const prefix = tr.tier === 'gold' ? '🌟 領悟稀有金特' : tr.tier === 'red' ? '💀 染上負面紅特' : '💠 習得特殊能力';
+  return { status: 'added', trait: tr, msg: `${prefix}【${tr.name}】！` };
+}
+
+function removeNegativeTrait(p, targetRedId = null) {
+  const list = ensurePlayerSpecialTraits(p);
+  const reds = list.filter(id => POWER_PRO_TRAITS[id]?.tier === 'red');
+  if (!reds.length) return null;
+  const pickId = (targetRedId && reds.includes(targetRedId)) ? targetRedId : pick(reds);
+  p.specialTraits = list.filter(id => id !== pickId);
+  return POWER_PRO_TRAITS[pickId];
+}
+
+function calcCareerTraitEffects(p) {
+  const eff = {
+    ptsMult: 1, rebMult: 1, astMult: 1, stlMult: 1, blkMult: 1,
+    epmAdd: 0, teamStrAdd: 0, fatMult: 1, injMult: 1,
+    trainMult: 1, endorseMult: 1, fanBonus: 0
+  };
+  ensurePlayerSpecialTraits(p).forEach(id => {
+    const c = POWER_PRO_TRAITS[id]?.career;
+    if (!c) return;
+    if (c.ptsMult) eff.ptsMult *= c.ptsMult;
+    if (c.rebMult) eff.rebMult *= c.rebMult;
+    if (c.astMult) eff.astMult *= c.astMult;
+    if (c.stlMult) eff.stlMult *= c.stlMult;
+    if (c.blkMult) eff.blkMult *= c.blkMult;
+    if (c.epmAdd) eff.epmAdd += c.epmAdd;
+    if (c.teamStrAdd) eff.teamStrAdd += c.teamStrAdd;
+    if (c.fatMult) eff.fatMult *= c.fatMult;
+    if (c.injMult) eff.injMult *= c.injMult;
+    if (c.trainMult) eff.trainMult *= c.trainMult;
+    if (c.endorseMult) eff.endorseMult *= c.endorseMult;
+    if (c.fanBonus) eff.fanBonus += c.fanBonus;
+  });
+  return eff;
+}
+
+function calcGmTraitPowBonus(p) {
+  let add = 0;
+  ensurePlayerSpecialTraits(p).forEach(id => {
+    const g = POWER_PRO_TRAITS[id]?.gm;
+    if (g && g.powAdd) add += g.powAdd;
+  });
+  return add;
+}
+
+
+const CAREER_ROLES = [
+  { name: '板凳邊緣', minOvr: 0,  mpg: 14, usageMult: 0.72 },
+  { name: '主要替補', minOvr: 71, mpg: 22, usageMult: 0.88 },
+  { name: '最佳第六人', minOvr: 76, mpg: 28, usageMult: 1.02 },
+  { name: '主力先發', minOvr: 80, mpg: 34, usageMult: 1.15 },
+  { name: '球隊一哥', minOvr: 86, mpg: 38, usageMult: 1.32 }
+];
+
+const CAREER_SPEEDS = {
+  slow:   { label: '慢速 (30分/場)', ms: 30 * 60000, sec: 1800 },
+  normal: { label: '標準 (10分/場)', ms: 10 * 60000, sec: 600 },
+  fast:   { label: '快速 (2分/場)',  ms: 2  * 60000, sec: 120 },
+  paused: { label: '暫停自動開賽',   ms: 0,          sec: 0 }
+};
+
+const DEFAULT_CAREER_TIME_SETTINGS = {
+  timeScale: 1,             // 總體時間流速倍率 (0.2x ~ 60x)，同步影響訓練與比賽推進
+  baseGameIntervalSec: 600, // 基礎開賽間隔 (秒)；0 代表暫停自動開賽
+  trainRateMult: 1.0,       // 訓練獨立速率微調 (0.5x ~ 3x)
+  offlineCapHours: 72,      // 離線進度累積上限 (24 / 72 / 168 小時)
+  pauseOnEvent: true        // 遇關鍵抉擇事件時自動暫停
+};
+
+function ensureCareerTimeSettings() {
+  if (!C) return { ...DEFAULT_CAREER_TIME_SETTINGS };
+  if (!C.timeSettings || typeof C.timeSettings !== 'object') {
+    const legacySec = CAREER_SPEEDS[C.speedMode]?.sec;
+    C.timeSettings = {
+      ...DEFAULT_CAREER_TIME_SETTINGS,
+      baseGameIntervalSec: legacySec !== undefined ? legacySec : 600
+    };
+  }
+  const ts = C.timeSettings;
+  if (!Number.isFinite(ts.timeScale) || ts.timeScale < 0.2) ts.timeScale = 1;
+  if (!Number.isFinite(ts.baseGameIntervalSec) || ts.baseGameIntervalSec < 0) ts.baseGameIntervalSec = 600;
+  if (!Number.isFinite(ts.trainRateMult) || ts.trainRateMult < 0.25) ts.trainRateMult = 1.0;
+  if (!Number.isFinite(ts.offlineCapHours) || ts.offlineCapHours < 1) ts.offlineCapHours = 72;
+  if (ts.pauseOnEvent === undefined) ts.pauseOnEvent = true;
+  return ts;
+}
+
+function getEffectiveCareerGameIntervalMs() {
+  const ts = ensureCareerTimeSettings();
+  if (!ts.baseGameIntervalSec || ts.baseGameIntervalSec <= 0) return 0;
+  return Math.max(3000, Math.round((ts.baseGameIntervalSec * 1000) / ts.timeScale));
+}
+
+function fmtCompactSec(totalSec) {
+  const s = Math.max(0, Math.round(totalSec));
+  if (s < 60) return `${s}秒`;
+  const m = Math.floor(s / 60), remS = s % 60;
+  if (m < 60) return remS > 0 ? `${m}分${remS}秒` : `${m}分`;
+  const h = Math.floor(m / 60), remM = m % 60;
+  if (h < 24) return remM > 0 ? `${h}時${remM}分` : `${h}小時`;
+  const d = Math.floor(h / 24), remH = h % 24;
+  return remH > 0 ? `${d}天${remH}時` : `${d}天`;
+}
+
+function setCareerTimeSetting(key, val, reopenModal = false) {
+  if (!C) return;
+  // 變更速率前先結算目前已經過的時間，確保進度不失真
+  processCareerOfflineCatchUp(false);
+  const ts = ensureCareerTimeSettings();
+  if (key === 'timeScale') {
+    ts.timeScale = Math.round(clampF(Number(val) || 1, 0.2, 60) * 10) / 10;
+  } else if (key === 'baseGameIntervalSec') {
+    ts.baseGameIntervalSec = Math.max(0, Math.round(Number(val) || 0));
+    C.gameTimerAccMs = Math.min(C.gameTimerAccMs || 0, getEffectiveCareerGameIntervalMs());
+  } else if (key === 'trainRateMult') {
+    ts.trainRateMult = Math.round(clampF(Number(val) || 1, 0.25, 5) * 10) / 10;
+  } else if (key === 'offlineCapHours') {
+    ts.offlineCapHours = clamp(Number(val) || 72, 1, 336);
+  } else if (key === 'pauseOnEvent') {
+    ts.pauseOnEvent = !!val;
+  }
+  C.lastTickTs = Date.now();
+  saveCareerSave();
+  render();
+  if (reopenModal) openCareerSpeedModal();
+}
+
+function applyCustomCareerInterval() {
+  const num = Number(document.getElementById('customIntVal')?.value || 0);
+  const unit = document.getElementById('customIntUnit')?.value || 'min';
+  if (!Number.isFinite(num) || num <= 0) return alert('請輸入大於 0 的有效時間數值！');
+  const sec = unit === 'min' ? Math.round(num * 60) : Math.round(num);
+  setCareerTimeSetting('baseGameIntervalSec', Math.max(5, sec), true);
+}
+
+function openCareerSpeedModal() {
+  if (!C) return;
+  const ts = ensureCareerTimeSettings();
+  const effMs = getEffectiveCareerGameIntervalMs();
+  const effSec = effMs / 1000;
+  const seasonSec = effSec > 0 ? effSec * 82 : 0;
+  const totalTrainRate = Math.round(ts.timeScale * ts.trainRateMult * 100) / 100;
+
+  openModal(`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+      <div>
+        <div style="font-size:16px;font-weight:900">⏱️ 放置時間速度與速率設定</div>
+        <div style="font-size:11px;color:var(--muted)">自由調整離線與掛機流速，隨時可切換不影響存檔</div>
+      </div>
+      <button class="btn btn-sec btn-sm" onclick="closeModal()">完成</button>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:10px">
+      <div class="stat-box">
+        <div class="stat-lbl">實際開賽頻率</div>
+        <div class="stat-val" style="font-size:13px;color:var(--gold)">${effSec > 0 ? `每 ${fmtCompactSec(effSec)}` : '已暫停'}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-lbl">一季 (82場) 預估</div>
+        <div class="stat-val" style="font-size:13px;color:var(--cyan)">${seasonSec > 0 ? fmtCompactSec(seasonSec) : '手動推進'}</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-lbl">綜合訓練流速</div>
+        <div class="stat-val" style="font-size:13px;color:var(--green)">${totalTrainRate}x</div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div class="card-title"><span>1. 總體時間流速倍率 (同步影響比賽＋訓練)</span><span class="pill gold">${ts.timeScale}x</span></div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">
+        ${[0.5, 1, 2, 5, 10, 20, 30, 60].map(sc => `
+          <button class="btn btn-xs ${ts.timeScale===sc?'':'btn-sec'}" onclick="setCareerTimeSetting('timeScale', ${sc}, true)">${sc}x</button>
+        `).join('')}
+      </div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <input type="range" min="0.2" max="60" step="0.2" value="${ts.timeScale}" style="flex:1;padding:0" oninput="document.getElementById('tsScalePreview').textContent=this.value+'x'" onchange="setCareerTimeSetting('timeScale', this.value, true)" />
+        <strong id="tsScalePreview" style="min-width:42px;text-align:right;font-size:12px;color:var(--gold)">${ts.timeScale}x</strong>
+      </div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div class="card-title"><span>2. 自動開賽基礎間隔 (1x 時的單場耗時)</span><span class="pill">${ts.baseGameIntervalSec > 0 ? fmtCompactSec(ts.baseGameIntervalSec) + '/場' : '已暫停'}</span></div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:8px">
+        ${[
+          [0, '⏸️ 暫停'], [30, '30秒'], [120, '2分'], [300, '5分'], [600, '10分'], [1800, '30分'], [3600, '60分']
+        ].map(([sec, lbl]) => `
+          <button class="btn btn-xs ${ts.baseGameIntervalSec===sec?'':'btn-sec'}" onclick="setCareerTimeSetting('baseGameIntervalSec', ${sec}, true)">${lbl}</button>
+        `).join('')}
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <input id="customIntVal" type="number" min="1" max="1440" placeholder="自訂數值" value="${ts.baseGameIntervalSec >= 60 ? Math.round(ts.baseGameIntervalSec/60) : (ts.baseGameIntervalSec || 10)}" style="flex:1;padding:6px 8px;font-size:12px" />
+        <select id="customIntUnit" style="width:76px;padding:6px;font-size:12px">
+          <option value="sec" ${ts.baseGameIntervalSec > 0 && ts.baseGameIntervalSec < 60 ? 'selected' : ''}>秒/場</option>
+          <option value="min" ${ts.baseGameIntervalSec === 0 || ts.baseGameIntervalSec >= 60 ? 'selected' : ''}>分/場</option>
+        </select>
+        <button class="btn btn-sm" onclick="applyCustomCareerInterval()">套用</button>
+      </div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:8px">
+      <div class="card-title"><span>3. 訓練獨立速率微調</span><span class="pill green">${ts.trainRateMult}x</span></div>
+      <div style="font-size:10px;color:var(--muted);margin-bottom:6px">若想加快養成或慢工細磨，可獨立調整離線課表經驗倍率：</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap">
+        ${[0.5, 1, 1.5, 2, 3, 5].map(m => `
+          <button class="btn btn-xs ${ts.trainRateMult===m?'':'btn-sec'}" onclick="setCareerTimeSetting('trainRateMult', ${m}, true)">${m}x</button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="card" style="padding:10px;margin-bottom:0">
+      <div class="card-title"><span>4. 離線上限與暫停規則</span></div>
+      <div class="chk-row">
+        <label>離線進度最大累積時數</label>
+        <select style="width:92px" onchange="setCareerTimeSetting('offlineCapHours', Number(this.value), true)">
+          <option value="24" ${ts.offlineCapHours===24?'selected':''}>24 小時</option>
+          <option value="72" ${ts.offlineCapHours===72?'selected':''}>72 小時</option>
+          <option value="168" ${ts.offlineCapHours===168?'selected':''}>168 小時(7天)</option>
+        </select>
+      </div>
+      <div class="chk-row" style="border:none">
+        <label><input type="checkbox" ${ts.pauseOnEvent?'checked':''} onchange="setCareerTimeSetting('pauseOnEvent', this.checked, true)"> 遇媒體／代言／交易關鍵抉擇時自動暫停</label>
+      </div>
+    </div>
+  `);
+}
+
+const CAREER_GYM_LEVELS = [
+  { lv: 1, name: '社區街頭球場', mult: 1.00, cost: 0 },
+  { lv: 2, name: '私人租用球館', mult: 1.25, cost: 6 },
+  { lv: 3, name: '個人專屬訓練室', mult: 1.55, cost: 16 },
+  { lv: 4, name: '職業級運科中心', mult: 1.90, cost: 32 },
+  { lv: 5, name: '傳奇殿堂訓練基地', mult: 2.35, cost: 55 }
+];
+
+let C = null;
+let LEGACY = { legacyPoints: 0, players: [] };
+let careerOfflineSummary = null;
+
+function loadLegacyPool() {
+  try {
+    const raw = localStorage.getItem(LEGACY_POOL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.players)) LEGACY = parsed;
+    }
+  } catch (e) { console.error(e); }
+  if (!Number.isFinite(LEGACY.legacyPoints)) LEGACY.legacyPoints = 0;
+  if (!Array.isArray(LEGACY.players)) LEGACY.players = [];
+}
+
+function saveLegacyPool() {
+  try { localStorage.setItem(LEGACY_POOL_KEY, JSON.stringify(LEGACY)); } catch (e) {}
+}
+
+function loadCareerSave() {
+  try {
+    const raw = localStorage.getItem(CAREER_SAVE_KEY);
+    if (raw) C = JSON.parse(raw);
+  } catch (e) { console.error(e); }
+}
+
+function saveCareerSave() {
+  if (C) {
+    try { localStorage.setItem(CAREER_SAVE_KEY, JSON.stringify(C)); } catch (e) {}
+  } else {
+    try { localStorage.removeItem(CAREER_SAVE_KEY); } catch (e) {}
+  }
+}
+
+function switchAppMode(mode) {
+  stopLiveTickLoop();
+  stopDraftAuto();
+  stopFantasyAuto();
+  UI.appMode = mode;
+  try { localStorage.setItem(APP_MODE_KEY, mode); } catch (e) {}
+  if (mode === 'career' && C) {
+    processCareerOfflineCatchUp(true);
+  }
+  render();
+}
+
+function getLegacyPositionsCovered() {
+  const map = { PG: [], SG: [], SF: [], PF: [], C: [] };
+  (LEGACY.players || []).forEach(lp => {
+    if (map[lp.pos]) map[lp.pos].push(lp);
+  });
+  return map;
+}
+
+function buildGmPlayerFromLegacy(lp, mode = 'prime') {
+  const isRookieVer = mode === 'rookie';
+  const scale = isRookieVer ? 0.87 : 1.0;
+  const stats = {};
+  Object.entries(lp.peakStats || {}).forEach(([k, v]) => {
+    stats[k] = k === 'size' ? v : clamp(Math.round(v * scale), 38, 99);
+  });
+  const age = isRookieVer ? 19 : 23;
+  const ovr = calcOvr(stats, { pos: lp.pos, height: lp.height, weight: lp.weight, wingspan: lp.wingspan });
+  const truePot = clamp(Math.max(ovr, lp.peakOvr || ovr, lp.truePot || ovr), ovr, 99);
+  const fairSal = calcSalary(ovr, age, truePot, Math.min(3, lp.careerMvps || 0));
+  const salary = mode === 'loyalty' ? Math.max(2.5, Math.round(fairSal * 0.72 * 10) / 10) : isRookieVer ? 5.5 : fairSal;
+
+  return {
+    id: 'p_leg_' + lp.legacyId.slice(-6) + '_' + Math.random().toString(36).slice(2, 5),
+    legacyId: lp.legacyId,
+    isLegacyCareer: true,
+    name: lp.name,
+    pos: lp.pos,
+    secPos: Array.isArray(lp.secPos) ? [...lp.secPos] : [],
+    age,
+    height: lp.height, weight: lp.weight, wingspan: lp.wingspan,
+    physTrait: lp.physTrait || '',
+    specialTraits: Array.isArray(lp.specialTraits) ? [...lp.specialTraits] : [],
+    arch: lp.arch,
+    unicornKey: '',
+    unicornTag: '🌟 自培傳奇',
+    unicornDesc: `來自純放置球員生涯模式（${lp.careerSeasons}季・${lp.careerTitles}冠・${lp.careerMvps}座MVP・生涯${lp.careerPts}分）`,
+    badge: lp.badge || '關鍵先生',
+    usage: lp.usage || 25,
+    stats,
+    statCaps: { ...(lp.statCaps || stats) },
+    ovr, truePot,
+    scoutPotMin: clamp(truePot - 1, 60, 99),
+    scoutPotMax: clamp(truePot + 1, 62, 99),
+    scouted: true,
+    scoutTargeted: true,
+    region: 'DOM', regionLabel: '自培傳奇',
+    overseasPpg: 0, convPpg: 0,
+    stashed: false, gleague: false, loaned: false,
+    salary,
+    years: isRookieVer ? 4 : mode === 'loyalty' ? 4 : 3,
+    contractType: isRookieVer ? 'RFA新秀約' : '標準保障約',
+    ntc: false, birdYears: mode === 'loyalty' ? 3 : 1,
+    morale: 95, fatigue: 0, injury: 0,
+    agentId: 'excel', intlBond: true, awards: 0,
+    isRookie: isRookieVer,
+    devTrait: '大器晚成',
+    seasonStartOvr: ovr,
+    formMod: 0,
+    trainedThisOffseason: false,
+    untouchable: false,
+    extRejected: false,
+    awardLog: [`生涯殿堂：${lp.careerTitles}冠/${lp.careerMvps}MVP`],
+    seasonStats: emptySeasonStats(),
+    career: { gp: 0, pts: 0, reb: 0, ast: 0 }
+  };
+}
+
+function isLegacyAlreadyInGm(legacyId) {
+  if (!G) return false;
+  if (G.teams.some(t => t.roster.some(p => p.legacyId === legacyId))) return true;
+  if ((G.faPool || []).some(p => p.legacyId === legacyId)) return true;
+  if ((G.draftedRights || []).some(p => p.legacyId === legacyId)) return true;
+  if (G.draft && (G.draft.prospects || []).some(p => p.legacyId === legacyId)) return true;
+  return false;
+}
+
+function deployLegacyToGm(legacyId, dest = 'loyalty') {
+  if (!G) return alert('請先建立或進入一個經理人模式存檔！');
+  const lp = (LEGACY.players || []).find(x => x.legacyId === legacyId);
+  if (!lp) return;
+  if (isLegacyAlreadyInGm(legacyId)) return alert(`${lp.name} 已經在目前這個經理人存檔中了！`);
+
+  const user = getUserTeam();
+  if (dest === 'loyalty') {
+    const maxR = G.phase === 'offseason' ? MAX_CAMP_ROSTER : MAX_REGULAR_ROSTER;
+    const activeCnt = user.roster.filter(p => !p.stashed).length;
+    if (activeCnt >= maxR) return alert(`一軍名單已達 ${maxR} 人上限，請先至「陣容 → 花名冊」裁員後再徵召！`);
+    const gmP = buildGmPlayerFromLegacy(lp, 'loyalty');
+    resetNewcomerTacticFam(gmP);
+    user.roster.push(gmP);
+    autoBuildRotation(user);
+    addNews('交易簽約', `🌟 自培傳奇空降助陣！${gmP.name} (${gmP.pos}/OVR ${gmP.ovr}) 忠誠加盟 ${user.name}`, `帶著生涯 ${lp.careerTitles} 冠底蘊以友情價 $${gmP.salary}M 簽約 4 年！`, 'user', gmP.id);
+    saveGame(); render();
+    alert(`🎉 徵召成功！${gmP.name} (OVR ${gmP.ovr}) 已直接加入 ${user.name} 陣容！`);
+  } else if (dest === 'fa') {
+    const gmP = buildGmPlayerFromLegacy(lp, 'prime');
+    G.faPool.unshift(gmP);
+    addNews('交易簽約', `🌟 自培傳奇 ${gmP.name} (${gmP.pos}/OVR ${gmP.ovr}) 投入自由市場！`, '可隨時前往「市場 → 自由市場」競標簽約。', null, gmP.id);
+    saveGame(); render();
+    alert(`💼 ${gmP.name} (23歲巔峰版 OVR ${gmP.ovr}) 已置頂加入自由市場！`);
+  } else if (dest === 'draft') {
+    if (!G.draft || !Array.isArray(G.draft.prospects)) return alert('目前尚未生成下屆選秀池。');
+    const gmP = buildGmPlayerFromLegacy(lp, 'rookie');
+    G.draft.prospects.unshift(gmP);
+    addNews('選秀動態', `🎓 自培傳奇新秀版！${gmP.name} (${gmP.pos}/OVR ${gmP.ovr}/潛${gmP.truePot}) 投入下屆選秀池`, '可於休賽季選秀大會親手選回培養！', null, gmP.id);
+    saveGame(); render();
+    alert(`🎓 ${gmP.name} (19歲新秀版 OVR ${gmP.ovr}/潛${gmP.truePot}) 已投入下屆選秀池！`);
+  }
+}
+
+function removeLegacyPlayer(legacyId) {
+  if (!confirm('確定要從跨模式傳奇名冊中移除這位球員嗎？（不影響已經導入經理人存檔的分身）')) return;
+  LEGACY.players = (LEGACY.players || []).filter(x => x.legacyId !== legacyId);
+  saveLegacyPool(); render();
+}
+
+function renderLegacyPoolTabInGm() {
+  const covered = getLegacyPositionsCovered();
+  const filledPosCnt = POSITIONS.filter(pos => covered[pos].length > 0).length;
+  const list = LEGACY.players || [];
+
+  return `
+    <div class="card" style="border-color:rgba(192,132,252,0.55);background:linear-gradient(145deg, rgba(88,28,135,0.22), rgba(15,23,42,0.92))">
+      <div class="card-title">
+        <span>🌟 自培傳奇先發集結進度</span>
+        <span class="pill gold">${filledPosCnt} / 5 位置已培養</span>
+      </div>
+      <div style="font-size:11px;color:#e2e8f0;margin-bottom:8px">
+        在「純放置球員生涯模式」退休或封存巔峰卡片後，球員會永久匯入此處，可隨時徵召支持你的總管球隊，逐步湊齊 5 名自培先發！
+      </div>
+      <div class="grid-5" style="margin-bottom:10px">
+        ${POSITIONS.map(pos => {
+          const arr = covered[pos];
+          const top = arr[0];
+          return `
+            <div class="stat-box" style="border-color:${top?'rgba(192,132,252,0.7)':'var(--border)'};background:${top?'rgba(168,85,247,0.18)':'rgba(15,23,42,0.78)'}">
+              <div class="stat-lbl" style="color:${top?'#e9d5ff':'var(--muted)'};font-weight:800">${pos}</div>
+              <div class="stat-val" style="font-size:12px;color:${top?'var(--gold)':'var(--muted)'}">${top ? top.peakOvr : '空缺'}</div>
+              <div style="font-size:9px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${top ? top.name.slice(0,5) : '待培養'}</div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <button class="btn btn-sm btn-block" onclick="switchAppMode('career')">🌟 切換至「球員生涯模式」培養下一位自培球星</button>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>🏛️ 可徵召自培傳奇名冊（共 ${list.length} 人）</span></div>
+      ${list.length === 0 ? `
+        <div style="text-align:center;padding:18px 8px;font-size:12px;color:var(--muted)">
+          尚無自培傳奇球員！點擊上方按鈕切換到「純放置球員生涯模式」，培養你的專屬球星並封存／退休，就能回來徵召他加入球隊！
+        </div>
+      ` : list.map(lp => {
+        const deployed = isLegacyAlreadyInGm(lp.legacyId);
+        return `
+          <div class="p-row" style="border-color:rgba(192,132,252,0.55);flex-direction:column;align-items:stretch;gap:7px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div class="ovr-badge ovr-gold">${lp.peakOvr}</div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:13px;font-weight:900">${lp.name} <span class="tag">${lp.pos}${lp.secPos?.length?'/'+lp.secPos.join('/'):''}</span> <span class="tag gold">${lp.arch}</span></div>
+                <div style="font-size:10px;color:#cbd5e1">${lp.height}cm/${lp.weight}kg/展${lp.wingspan} • ${lp.careerSeasons}季・${lp.careerTitles}冠・${lp.careerMvps}MVP・${lp.careerPts}分</div>
+                ${Array.isArray(lp.specialTraits) && lp.specialTraits.length ? `<div style="margin-top:3px">${lp.specialTraits.map(tid => getTraitTagHtml(tid, true)).join('')}</div>` : ''}
+              </div>
+              ${deployed ? `<span class="tag green">✅ 已在本存檔</span>` : ''}
+            </div>
+            ${!deployed ? `
+              <div class="grid-3">
+                <button class="btn btn-xs" onclick="deployLegacyToGm('${lp.legacyId}','loyalty')">🤝 直接徵召入隊</button>
+                <button class="btn btn-sec btn-xs" onclick="deployLegacyToGm('${lp.legacyId}','fa')">💼 投入自由市場</button>
+                <button class="btn btn-sec btn-xs" onclick="deployLegacyToGm('${lp.legacyId}','draft')">🎓 投入選秀池</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+// =========================================================================
+// ===== Pure Idle MyCareer Mode Logic =====================================
+// =========================================================================
+
+function startNewCareerIdle() {
+  const arch = ARCHETYPES.find(a => a.name === UI.careerCreateArch) || ARCHETYPES[0];
+  const pos = UI.careerCreatePos || pick(arch.pos);
+  const isLottery = UI.careerCreateOrigin === 'lottery';
+  const useBonus = UI.careerCreateUseLegacy && LEGACY.legacyPoints >= 10;
+
+  if (useBonus) {
+    LEGACY.legacyPoints -= 10;
+    saveLegacyPool();
+  }
+
+  const baseOvr = (isLottery ? 72 : 66) + (useBonus ? 3 : 0);
+  const truePot = clamp((isLottery ? rand(91, 96) : rand(87, 94)) + (useBonus ? 2 : 0), 86, 98);
+  const p = genPlayer({
+    pos, arch, age: 19, targetOvr: baseOvr, truePot, isRookie: true
+  });
+  p.name = (UI.careerCreateName || '').trim() || p.name;
+
+  // 依玩家選擇的體型微調
+  if (UI.careerCreateBody === 'tall') { p.height += 5; p.wingspan += 8; p.stats.rimDef = clamp(p.stats.rimDef + 4, 35, 95); }
+  else if (UI.careerCreateBody === 'tank') { p.weight += 9; p.stats.fin = clamp(p.stats.fin + 4, 35, 95); p.stats.reb = clamp(p.stats.reb + 4, 35, 95); }
+  else if (UI.careerCreateBody === 'agile') { p.weight = Math.max(76, p.weight - 5); p.stats.ath = clamp(p.stats.ath + 5, 35, 95); p.stats.steal = clamp(p.stats.steal + 4, 35, 95); }
+  p.stats.size = calcSizeStatFromPhys(p.pos, p.height, p.weight, p.wingspan);
+  p.ovr = calcOvr(p.stats, p);
+  p.secPos = computeSecondaryPositions(p.pos, p.height, p.weight, p.wingspan, p.stats, p.ovr, false);
+  p.statCaps = genStatCaps(p.stats, truePot, p.ovr, arch, '', 19);
+  p.specialTraits = [];
+  if (useBonus) {
+    // 世代傳承開局隨機贈送 1 項位置對應青特
+    const starterBlue = pos === 'PG' ? 'blue_floor_general' : pos === 'C' ? 'blue_rim_protector' : 'blue_catch_shoot';
+    grantPlayerSpecialTrait(p, starterBlue);
+  }
+
+  const teamPool = isLottery ? AI_TEAMS_T1 : AI_TEAMS_T2;
+  const startTeam = pick(teamPool);
+  const now = Date.now();
+
+  C = {
+    legacyId: 'car_' + now.toString(36) + '_' + Math.random().toString(36).slice(2, 6),
+    player: p,
+    peakOvr: p.ovr,
+    peakStats: { ...p.stats },
+    originLabel: isLottery ? '樂透高順位新秀' : '落選草根逆襲',
+    legacyBoostActive: useBonus,
+    tier: isLottery ? 1 : 2,
+    teamName: startTeam.name,
+    teamAbbr: startTeam.abbr,
+    teamColor: startTeam.color,
+    teamStrength: isLottery ? rand(73, 81) : rand(66, 73),
+    salary: isLottery ? 5.2 : 1.6,
+    yearsLeft: isLottery ? 3 : 2,
+    season: 1,
+    gameNum: 0,
+    teamWins: 0,
+    teamLosses: 0,
+    cash: isLottery ? 4.0 : 1.5,
+    fans: isLottery ? 18 : 6,
+    endorsementPerGame: isLottery ? 0.04 : 0.01,
+    fatigue: 8,
+    injury: 0,
+    explorePoints: 2,
+    speedMode: 'normal',
+    timeSettings: { ...DEFAULT_CAREER_TIME_SETTINGS },
+    lastTickTs: now,
+    gameTimerAccMs: 0,
+    schedule: { off: 35, def: 25, iq: 15, rest: 25 },
+    xp: { off: 0, def: 0, iq: 0 },
+    gymLv: 1,
+    crew: {
+      shootCoach: genStaffMember('trainer', 60, 68),
+      physio:     genStaffMember('medical', 60, 68),
+      agent:      genStaffMember('pr', 60, 68)
+    },
+    crewMarket: [
+      genStaffMember('trainer', 66, 82), genStaffMember('trainer', 83, 98),
+      genStaffMember('medical', 66, 82), genStaffMember('medical', 83, 98),
+      genStaffMember('pr', 66, 82),      genStaffMember('pr', 83, 98)
+    ],
+    seasonStats: { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, min: 0, epmSum: 0 },
+    careerTotals: { seasons: 0, gp: 0, pts: 0, reb: 0, ast: 0, titles: 0, mvps: 0, dpoys: 0, roys: 0, fmvps: 0, allLeague: 0 },
+    phase: 'regular', // 'regular' | 'offseason_fa' | 'retired'
+    pendingEvent: null,
+    faOffers: [],
+    archivedToLegacy: false,
+    logs: [`🏀 生涯啟程！以「${isLottery ? '樂透新秀' : '落選草根'}」身分加盟 ${startTeam.name}！`],
+    history: []
+  };
+
+  careerOfflineSummary = null;
+  saveCareerSave();
+  render();
+}
+
+function getCareerRole(ovr) {
+  let role = CAREER_ROLES[0];
+  for (const r of CAREER_ROLES) { if (ovr >= r.minOvr) role = r; }
+  return role;
+}
+
+function updateCareerPeak() {
+  if (!C || !C.player) return;
+  ensurePlayerSpecialTraits(C.player);
+  if (C.player.ovr >= (C.peakOvr || 0)) {
+    C.peakOvr = C.player.ovr;
+    C.peakStats = { ...C.player.stats };
+  }
+}
+
+function applyCareerTrainingMs(ms, summary = null) {
+  if (!C || C.phase === 'retired' || ms <= 0) return;
+  const ts = ensureCareerTimeSettings();
+  const hrs = (ms / 3600000) * ts.timeScale * ts.trainRateMult;
+  const gymMult = (CAREER_GYM_LEVELS.find(g => g.lv === C.gymLv) || CAREER_GYM_LEVELS[0]).mult;
+  const legacyMult = C.legacyBoostActive ? 1.25 : 1.0;
+  const scMult = getStaffGradeMeta(C.crew.shootCoach?.rating || 64).mult;
+  const phMult = getStaffGradeMeta(C.crew.physio?.rating || 64).mult;
+  const ageFactor = C.player.age <= 25 ? 1.15 : C.player.age <= 30 ? 0.85 : 0.45;
+  const trEff = calcCareerTraitEffects(C.player);
+  const rateBase = 120 * gymMult * legacyMult * ageFactor * trEff.trainMult;
+
+  const sch = C.schedule || { off: 35, def: 25, iq: 15, rest: 25 };
+  C.xp.off += hrs * rateBase * (sch.off / 100) * scMult;
+  C.xp.def += hrs * rateBase * (sch.def / 100) * phMult;
+  C.xp.iq  += hrs * rateBase * (sch.iq  / 100) * ((scMult + phMult) / 2);
+
+  // 恢復睡眠降低疲勞，訓練過重略增疲勞
+  const restDelta = hrs * (sch.rest * 0.48 * phMult - (100 - sch.rest) * 0.14);
+  C.fatigue = clamp(C.fatigue - restDelta, 0, 100);
+
+  const buckets = [
+    { key: 'off', stats: ['three', 'mid', 'fin'], breakBonus: scMult >= 1.3 ? 0.35 : 0.15 },
+    { key: 'def', stats: ['perDef', 'rimDef', 'reb', 'steal', 'ath'], breakBonus: phMult >= 1.3 ? 0.30 : 0.12 },
+    { key: 'iq',  stats: ['play', 'iq', 'stamina'], breakBonus: 0.18 }
+  ];
+
+  const caps = C.player.statCaps || {};
+  let totalUp = 0;
+  buckets.forEach(b => {
+    let safety = 0;
+    while (C.xp[b.key] >= 100 && safety < 80) {
+      safety++;
+      C.xp[b.key] -= 100;
+      const cands = b.stats.filter(k => C.player.stats[k] < (caps[k] ?? 96));
+      let chosen = cands.length ? pick(cands) : pick(b.stats);
+      let capVal = caps[chosen] ?? 96;
+      if (C.player.stats[chosen] >= capVal) {
+        if (Math.random() < b.breakBonus && capVal < 98) {
+          capVal++; C.player.statCaps[chosen] = capVal;
+        } else {
+          continue;
+        }
+      }
+      C.player.stats[chosen] = clamp(C.player.stats[chosen] + 1, 35, capVal);
+      totalUp++;
+    }
+  });
+
+  if (totalUp > 0) {
+    const oldOvr = C.player.ovr;
+    C.player.ovr = calcOvr(C.player.stats, C.player);
+    C.player.secPos = computeSecondaryPositions(C.player.pos, C.player.height, C.player.weight, C.player.wingspan, C.player.stats, C.player.ovr, false);
+    updateCareerPeak();
+    if (summary) summary.attrUps += totalUp;
+    if (C.player.ovr > oldOvr) {
+      C.logs.unshift(`📈 離線特訓見效！總評升至 OVR ${C.player.ovr} (+${C.player.ovr - oldOvr})`);
+    }
+  }
+}
+
+function simOneCareerGame(summary = null) {
+  if (!C || C.phase !== 'regular') return false;
+  const p = C.player;
+  const role = getCareerRole(p.ovr);
+  const phMeta = getStaffGradeMeta(C.crew.physio?.rating || 64);
+  const agMeta = getStaffGradeMeta(C.crew.agent?.rating || 64);
+
+  // 傷病處理
+  if (C.injury > 0) {
+    C.injury = Math.max(0, C.injury - 1);
+    const teamWin = Math.random() < clampF(0.45 + (C.teamStrength - 76) * 0.025, 0.22, 0.72);
+    if (teamWin) C.teamWins++; else C.teamLosses++;
+    C.gameNum++;
+    if (summary) { summary.games++; if (teamWin) summary.wins++; else summary.losses++; }
+    if (C.gameNum >= 82) concludeCareerSeason();
+    return true;
+  }
+
+  const mpg = role.mpg;
+  const fatPenalty = C.fatigue >= 75 ? 0.86 : C.fatigue >= 55 ? 0.94 : 1.0;
+  const eff = (mpg / 36) * role.usageMult * fatPenalty;
+
+  const trEff = calcCareerTraitEffects(p);
+  const moodyPenalty = ensurePlayerSpecialTraits(p).includes('red_moody') && (C.fatigue > 55 || C.teamLosses > C.teamWins) ? 0.92 : 1.0;
+  const offSkill = (p.stats.fin * 1.1 + p.stats.mid * 0.9 + p.stats.three * 1.2) / 3.2;
+  const pts = Math.max(2, Math.round((offSkill * 0.28 + gaussNoise(4.2)) * eff * trEff.ptsMult * moodyPenalty * (C.tier === 2 ? 1.12 : 1.0)));
+  const posReb = POS_REB_MULT[p.pos] || 1.0;
+  const reb = Math.max(0, Math.round((p.stats.reb * 0.085 * posReb * trEff.rebMult + gaussNoise(1.6)) * (mpg / 32)));
+  const posAst = POS_AST_MULT[p.pos] || 0.9;
+  const ast = Math.max(0, Math.round((p.stats.play * 0.062 * posAst * trEff.astMult + gaussNoise(1.5)) * (mpg / 32)));
+  const stl = Math.max(0, Math.round((p.stats.steal / 78) * 1.15 * trEff.stlMult * (mpg / 34) + (Math.random() < 0.35 ? 1 : 0) - 0.3));
+  const blk = Math.max(0, Math.round((p.stats.rimDef / 78) * (p.pos==='C'?1.7:p.pos==='PF'?1.1:0.35) * trEff.blkMult * (mpg / 34) + (Math.random() < 0.25 ? 1 : 0) - 0.25));
+  const epmGame = clampF((pts - 14) * 0.16 + (reb - 5) * 0.14 + (ast - 3.5) * 0.22 + (stl + blk) * 0.45 + (p.ovr - 76) * 0.14 + trEff.epmAdd, -4.5, 10.5);
+
+  const myImpact = (p.ovr - 74) * (mpg / 48) * 0.55 + epmGame * 0.35;
+  const winProb = clampF(0.46 + (C.teamStrength + trEff.teamStrAdd - 76) * 0.025 + myImpact * 0.032, 0.18, 0.85);
+  const won = Math.random() < winProb;
+
+  if (won) C.teamWins++; else C.teamLosses++;
+  C.gameNum++;
+
+  const ss = C.seasonStats;
+  ss.gp++; ss.pts += pts; ss.reb += reb; ss.ast += ast; ss.stl += stl; ss.blk += blk; ss.min += mpg; ss.epmSum += epmGame;
+  C.careerTotals.gp++; C.careerTotals.pts += pts; C.careerTotals.reb += reb; C.careerTotals.ast += ast;
+
+  // 薪資與代言收入（每場即時入帳）
+  const gamePay = (C.salary / 82) + C.endorsementPerGame * agMeta.mult * trEff.endorseMult;
+  C.cash = Math.round((C.cash + gamePay) * 100) / 100;
+
+  // 體力與傷病檢定（若恢復配比太低或有玻璃體質會累積疲勞）
+  const fatGain = Math.max(1, Math.round(((mpg * 0.16) / phMeta.mult) * trEff.fatMult - (C.schedule.rest * 0.08)));
+  C.fatigue = clamp(C.fatigue + fatGain, 0, 100);
+  const injRisk = (C.fatigue > 80 ? 0.05 : C.fatigue > 65 ? 0.015 : 0.003) * trEff.injMult;
+  if (Math.random() < injRisk / phMeta.mult) {
+    C.injury = rand(2, 6);
+    C.logs.unshift(`🏥 G${C.gameNum} 疲勞拉傷！預計缺陣 ${C.injury} 場（建議調高日常課表的「睡眠恢復」比例）`);
+  }
+
+  // 人氣與精彩單場紀錄
+  if (pts >= 38 || (pts >= 10 && reb >= 10 && ast >= 10)) {
+    const isTd = pts >= 10 && reb >= 10 && ast >= 10;
+    C.fans = Math.min(100, C.fans + 3);
+    C.endorsementPerGame = Math.round((C.endorsementPerGame + 0.008) * 1000) / 1000;
+    const tag = isTd ? `大三元 ${pts}分 ${reb}板 ${ast}助` : `狂轟 ${pts}分 ${reb}板 ${ast}助`;
+    C.logs.unshift(`🔥 S${C.season} G${C.gameNum} 單場爆發！${tag}（${won?'勝':'負'}）`);
+    if (summary) summary.highlights.push(`G${C.gameNum} ${tag}`);
+  } else if (C.gameNum % 10 === 0) {
+    C.logs.unshift(`🏀 S${C.season} G${C.gameNum}：${pts}分 ${reb}板 ${ast}助（球隊 ${C.teamWins}-${C.teamLosses}）`);
+  }
+  if (C.logs.length > 40) C.logs.pop();
+
+  if (summary) {
+    summary.games++;
+    if (won) summary.wins++; else summary.losses++;
+    summary.pts += pts; summary.reb += reb; summary.ast += ast;
+    summary.cashEarned += gamePay;
+  }
+
+  // 實況野球風隨機機緣事件檢定（每場約 9% 機率觸發奇遇，且必含 G18/G38/G58 節點檢定）
+  if (!C.pendingEvent && C.gameNum < 80 && ([18, 38, 58].includes(C.gameNum) || Math.random() < 0.085)) {
+    triggerCareerEvent(summary);
+  }
+
+  if (C.gameNum >= 82) {
+    concludeCareerSeason();
+  }
+  return true;
+}
+
+const CAREER_EVENT_DECK = [
+  {
+    id: 'ev_legend_shoot', cat: '奇遇傳承',
+    title: '🏀 深夜球館的神祕傳奇射手',
+    desc: '凌晨兩點你在球館加練時，一位戴著帽T的退休三分神射走了進來，願意指點你一招：',
+    choices: [
+      {
+        label: '🌟 挑戰「Logo 超遠射程」魔鬼特訓（45% 領悟金特，55% 過勞疲勞+22）',
+        safe: false,
+        run: (p) => Math.random() < 0.45
+          ? { traitId: 'gold_logo_range', statUp: { three: 2 }, fatigue: 15, text: '神射秘訣融會貫通！三分 +2，成功覺醒金特！' }
+          : { statUp: { three: 1 }, fatigue: 24, text: '動作發力尚未完全掌握，三分 +1 但身體相當疲憊。' }
+      },
+      {
+        label: '💠 穩健請教「接球就投」腳步細節（100% 習得青特＋三分+1）',
+        safe: true,
+        run: (p) => ({ traitId: 'blue_catch_shoot', statUp: { three: 1 }, fatigue: 6, text: '紮實掌握接球調整節奏，三分 +1！' })
+      }
+    ]
+  },
+  {
+    id: 'ev_street_king', cat: '街頭踢館',
+    title: '🔥 街頭傳奇單挑王現身球場',
+    desc: '休兵日你造訪著名街頭聖地，號稱「腳踝終結者」的街球王向你下戰書：',
+    choices: [
+      {
+        label: '⚡ 全力迎戰一對一鬥牛（50% 習得中距離大師／無解單打王，25% 扭傷或染上黏球黑洞）',
+        safe: false,
+        run: (p) => {
+          const r = Math.random();
+          if (r < 0.50) return { traitId: 'blue_mid_maestro', statUp: { mid: 2, fin: 1 }, text: '在極限單挑中領悟背身與急停奧義！' };
+          if (r < 0.75) return { traitId: 'red_ball_hog', statUp: { fin: 1 }, text: '太沉迷一對一單挑，回球隊後竟染上了「黏球黑洞」壞習慣…' };
+          return { injury: 2, fatigue: 18, text: '急停變向用力過猛輕微拉傷，休戰 2 場！' };
+        }
+      },
+      {
+        label: '🤝 以球會友切磋無球與傳導（習得「球場指揮官」＋球商+2）',
+        safe: true,
+        run: (p) => ({ traitId: 'blue_floor_general', statUp: { iq: 2, play: 1 }, text: '與街球高手交流後視野大開，球商 +2！' })
+      }
+    ]
+  },
+  {
+    id: 'ev_def_camp', cat: '名師特訓',
+    title: '🛡️ 鐵血防守大師的特訓邀請',
+    desc: '前年度最佳防守球員（DPOY）在場邊觀察你許久，認為你的防守潛力還沒完全釋放：',
+    choices: [
+      {
+        label: '🔒 專攻外線壓迫（55% 習得「外線大鎖」並有機會進化金特，15% 染上「犯規麻煩」）',
+        safe: false,
+        run: (p) => Math.random() < 0.78
+          ? { traitId: 'blue_perimeter_lock', statUp: { perDef: 2, steal: 1 }, fatigue: 10, text: '防守滑步與手部干擾大幅進化！' }
+          : { traitId: 'red_foul_prone', statUp: { perDef: 1 }, text: '防守侵略性過頭，反而容易被裁判吹犯規！' }
+      },
+      {
+        label: '✋ 專攻禁區協防與卡位（習得「禁飛區守護」或「籃板嗅覺」）',
+        safe: true,
+        run: (p) => ({
+          traitId: (p.pos === 'C' || p.pos === 'PF') ? 'blue_rim_protector' : 'blue_rebound_hound',
+          statUp: { rimDef: 1, reb: 2 }, fatigue: 8,
+          text: '學會精準卡位與垂直起跳護框技巧！'
+        })
+      }
+    ]
+  },
+  {
+    id: 'ev_mad_scientist', cat: '黑科技實驗',
+    title: '🧪 運動科學博士的秘密改造計畫',
+    desc: '一位戴著厚眼鏡的運科博士拿出最新神經肌肉電流儀，聲稱能激發人體極限（典型實況野球博士賭局！）：',
+    choices: [
+      {
+        label: '🧬 接受全身潛能突破實驗（40% 全屬性大漲＋金剛不壞，35% 失敗染上玻璃體質＋疲勞暴增）',
+        safe: false,
+        run: (p) => {
+          if (Math.random() < 0.42) {
+            return {
+              traitId: 'gold_indestructible',
+              statUp: { ath: 3, fin: 2, three: 2, perDef: 2, stamina: 3 },
+              fatigue: -20,
+              text: '⚡ 實驗大成功！！神經反應與爆發力全面突破，領悟金特【🌟金剛不壞】！'
+            };
+          } else {
+            return {
+              traitId: 'red_glass_body',
+              statUp: { ath: -2, stamina: -2 },
+              fatigue: 35,
+              text: '💥 儀器過載冒煙…實驗失敗！肌肉過度緊繃，染上了【玻璃體質】！'
+            };
+          }
+        }
+      },
+      {
+        label: '❄️ 婉拒實驗，改做常規冷療恢復（疲勞 -25，習得「鐵人」）',
+        safe: true,
+        run: (p) => ({ traitId: 'blue_ironman', fatigue: -25, text: '穩紮穩打的恢復讓身體素質更加強韌！' })
+      }
+    ]
+  },
+  {
+    id: 'ev_slump_demon', cat: '心魔考驗',
+    title: '🧊 媒體放大鏡與投籃低潮心魔',
+    desc: '近期網路上出現不少質疑你關鍵時刻表現的剪輯影片，更衣室氣氛也有些緊繃：',
+    choices: [
+      {
+        label: '🔥 找運動心理師閉關加練突破心魔（70% 習得「大心臟」，30% 壓力過大染上「關鍵軟手」）',
+        safe: false,
+        run: (p) => Math.random() < 0.70
+          ? { traitId: 'blue_clutch', statUp: { iq: 2, mid: 1 }, text: '成功把壓力化為燃料，關鍵時刻更加冷靜！' }
+          : { traitId: 'red_choker', fatigue: 12, text: '過度在意批評導致出手猶豫，染上了【關鍵軟手】…' }
+      },
+      {
+        label: '🙏 專注團隊配合與苦練（消除一項紅特或獲得「訓練狂熱」）',
+        safe: true,
+        run: (p) => {
+          const cured = removeNegativeTrait(p);
+          return cured
+            ? { text: `💚 透過團隊鼓勵與專注調整，成功消除了負面紅特【${cured.name}】！` }
+            : { traitId: 'blue_gym_rat', statUp: { iq: 1 }, text: '不受外界雜音干擾，養成「訓練狂熱」好習慣！' };
+        }
+      }
+    ]
+  },
+  {
+    id: 'ev_nightlife', cat: '場外誘惑',
+    title: '🥂 客場大城市的派對與慈善晚宴',
+    desc: '球隊來到繁華大都會客場，當晚同時有夜店狂歡派對與社區兒童籃球營邀請：',
+    choices: [
+      {
+        label: '🎉 去夜店放鬆社交（人氣+6，但 45% 隔天宿醉染上「怠惰習慣」或「情緒化」）',
+        safe: false,
+        run: (p) => Math.random() < 0.55
+          ? { fans: 6, cash: 0.8, fatigue: 10, text: '結識不少演藝圈名流，人氣與商業價值上升！' }
+          : { traitId: Math.random() < 0.5 ? 'red_slacker' : 'red_moody', fatigue: 22, text: '玩得太晚導致隔天練球遲到，被教練貼上負面標籤！' }
+      },
+      {
+        label: '🏀 出席社區兒童籃球營（人氣+8，習得「人氣寵兒」）',
+        safe: true,
+        run: (p) => ({ traitId: 'blue_fan_darling', fans: 8, text: '暖心指導小球員贏得滿堂彩，成為全城「人氣寵兒」！' })
+      }
+    ]
+  },
+  {
+    id: 'ev_dunk_contest', cat: '賽場奇遇',
+    title: '💥 禁區對抗升級與暴力美學',
+    desc: '體能教練發現你的起跳爆發力正處於生涯黃金期，建議你調整起跳發力模式：',
+    choices: [
+      {
+        label: '🚀 練習隔人暴扣與對抗終結（習得「空中拉桿」或「買犯高手」，終結+2）',
+        safe: true,
+        run: (p) => ({
+          traitId: Math.random() < 0.55 ? 'blue_acrobat' : 'blue_foul_artist',
+          statUp: { fin: 2, ath: 1 }, fatigue: 8,
+          text: '空中對抗與終結技巧明顯提升！'
+        })
+      },
+      {
+        label: '🛡️ 專注強化核心肌群抗傷病（疲勞 -18，習得「鐵人」）',
+        safe: true,
+        run: (p) => ({ traitId: 'blue_ironman', statUp: { stamina: 2 }, fatigue: -18, text: '核心力量大幅增強，耐戰度提升！' })
+      }
+    ]
+  }
+];
+
+function applyCareerEventOutcome(outcome, summary = null) {
+  if (!C || !outcome) return '';
+  const p = C.player;
+  const notes = [];
+  if (outcome.statUp) {
+    const caps = p.statCaps || {};
+    Object.entries(outcome.statUp).forEach(([k, delta]) => {
+      if (p.stats[k] === undefined) return;
+      const capVal = Math.max(caps[k] ?? 96, p.stats[k] + (delta > 0 ? 1 : 0));
+      if (p.statCaps && delta > 0) p.statCaps[k] = capVal;
+      p.stats[k] = clamp(p.stats[k] + delta, 35, capVal);
+    });
+    const oldOvr = p.ovr;
+    p.ovr = calcOvr(p.stats, p);
+    p.secPos = computeSecondaryPositions(p.pos, p.height, p.weight, p.wingspan, p.stats, p.ovr, false);
+    updateCareerPeak();
+    if (p.ovr !== oldOvr) notes.push(`OVR ${oldOvr}→${p.ovr}`);
+  }
+  if (outcome.traitId) {
+    const res = grantPlayerSpecialTrait(p, outcome.traitId);
+    if (res.msg) notes.push(res.msg);
+  }
+  if (Number.isFinite(outcome.fatigue)) {
+    C.fatigue = clamp((C.fatigue || 0) + outcome.fatigue, 0, 100);
+  }
+  if (Number.isFinite(outcome.injury) && outcome.injury > 0) {
+    C.injury = Math.max(C.injury || 0, outcome.injury);
+  }
+  if (Number.isFinite(outcome.fans)) {
+    C.fans = clamp((C.fans || 0) + outcome.fans, 0, 100);
+  }
+  if (Number.isFinite(outcome.cash)) {
+    C.cash = Math.round(((C.cash || 0) + outcome.cash) * 100) / 100;
+  }
+  if (Number.isFinite(outcome.teamStr)) {
+    C.teamStrength = clamp((C.teamStrength || 75) + outcome.teamStr, 62, 92);
+  }
+  const fullMsg = `${outcome.text}${notes.length ? '（' + notes.join('、') + '）' : ''}`;
+  C.logs.unshift(`🎲 【奇遇】${fullMsg}`);
+  if (summary && summary.highlights) summary.highlights.push(notes[0] || outcome.text.slice(0, 16));
+  return fullMsg;
+}
+
+function triggerCareerEvent(summary = null) {
+  const ts = ensureCareerTimeSettings();
+  const ev = pick(CAREER_EVENT_DECK);
+  // 若玩家關閉「遇抉擇自動暫停」（純放置掛機），自動執行安全選項並把所得特殊能力寫入戰報！
+  if (!ts.pauseOnEvent) {
+    const safeChoice = ev.choices.find(c => c.safe) || ev.choices[0];
+    const outcome = safeChoice.run(C.player);
+    applyCareerEventOutcome(outcome, summary);
+    return;
+  }
+  C.pendingEvent = {
+    eventId: ev.id,
+    cat: ev.cat,
+    title: ev.title,
+    desc: ev.desc,
+    choices: ev.choices.map((c, idx) => ({ label: c.label, idx }))
+  };
+}
+
+function resolveCareerEvent(choiceIdx) {
+  if (!C || !C.pendingEvent) return;
+  const ev = CAREER_EVENT_DECK.find(x => x.id === C.pendingEvent.eventId);
+  const idx = Number(choiceIdx) || 0;
+  C.pendingEvent = null;
+  if (ev && ev.choices[idx]) {
+    const outcome = ev.choices[idx].run(C.player);
+    const msg = applyCareerEventOutcome(outcome);
+    saveCareerSave(); render();
+    if (msg) alert(msg);
+  } else {
+    saveCareerSave(); render();
+  }
+}
+
+function exploreCareerOpportunity() {
+  if (!C || C.phase !== 'regular') return;
+  if ((C.explorePoints || 0) <= 0) return alert('本季休假機緣探索點數已用完（每季開季自動補充 2 點）！');
+  if (C.pendingEvent) return alert('請先處理目前畫面上的機緣抉擇！');
+  C.explorePoints--;
+  const ev = pick(CAREER_EVENT_DECK);
+  C.pendingEvent = {
+    eventId: ev.id,
+    cat: ev.cat,
+    title: ev.title,
+    desc: ev.desc,
+    choices: ev.choices.map((c, idx) => ({ label: c.label, idx }))
+  };
+  saveCareerSave(); render();
+}
+
+function cureCareerRedTrait(redId) {
+  if (!C) return;
+  const cost = 2.5;
+  if (C.cash < cost) return alert(`個人現金不足 $${cost}M 運動心理與體能矯正費！（目前 $${C.cash.toFixed(1)}M）`);
+  const cured = removeNegativeTrait(C.player, redId);
+  if (!cured) return;
+  C.cash = Math.round((C.cash - cost) * 100) / 100;
+  C.fatigue = Math.max(0, (C.fatigue || 0) - 10);
+  C.logs.unshift(`🏥 花費 $${cost}M 接受運動心理與體能矯正，成功消除負面紅特【${cured.name}】！`);
+  saveCareerSave(); render();
+  alert(`💚 矯正成功！已徹底消除負面紅特【${cured.name}】！`);
+}
+
+
+function concludeCareerSeason() {
+  const p = C.player, ss = C.seasonStats;
+  const gp = Math.max(1, ss.gp);
+  const ppg = ss.pts / gp, rpg = ss.reb / gp, apg = ss.ast / gp;
+  const avgEpm = ss.epmSum / gp;
+  const winPct = C.teamWins / 82;
+
+  C.careerTotals.seasons++;
+  const awardsThisYr = [];
+
+  // 個人獎項與季後賽結算
+  if (C.tier === 1) {
+    if (C.season === 1 && ppg >= 14.5) { C.careerTotals.roys++; awardsThisYr.push('ROY'); }
+    if (ppg >= 24.5 && avgEpm >= 4.2 && winPct >= 0.54) { C.careerTotals.mvps++; awardsThisYr.push('MVP'); C.cash += 3.0; }
+    if ((p.stats.perDef + p.stats.rimDef) / 2 >= 84 && (ss.stl + ss.blk) / gp >= 2.2) { C.careerTotals.dpoys++; awardsThisYr.push('DPOY'); }
+    if (ppg >= 20 && avgEpm >= 2.8) { C.careerTotals.allLeague++; awardsThisYr.push('年度陣容'); }
+  }
+
+  let poResult = '無緣季後賽';
+  if (C.tier === 2) {
+    if (C.teamWins >= 48) {
+      poResult = '🏆 次級聯盟冠軍（升級主聯盟！）';
+      C.tier = 1; C.teamStrength = 76; C.cash += 2.0;
+    } else {
+      poResult = `次級聯賽 ${C.teamWins}-${C.teamLosses}`;
+    }
+  } else if (C.teamWins >= 42) {
+    const champProb = clampF((C.teamStrength + (p.ovr - 78) * 0.7 - 79) * 0.045, 0.05, 0.42);
+    if (Math.random() < champProb) {
+      poResult = '👑 NBA 總冠軍！';
+      C.careerTotals.titles++;
+      awardsThisYr.push('總冠軍');
+      if (p.ovr >= 82) { C.careerTotals.fmvps++; awardsThisYr.push('FMVP'); }
+      C.cash += 6.0;
+      C.fans = Math.min(100, C.fans + 12);
+    } else if (Math.random() < 0.45) {
+      poResult = '闖進分區決賽';
+      C.cash += 2.0;
+    } else {
+      poResult = '季後賽首／次輪止步';
+      C.cash += 1.0;
+    }
+  }
+
+  C.history.unshift({
+    season: C.season, age: p.age, team: C.teamName, tier: C.tier,
+    record: `${C.teamWins}-${C.teamLosses}`,
+    line: `${ppg.toFixed(1)}分 ${rpg.toFixed(1)}板 ${apg.toFixed(1)}助`,
+    ovr: p.ovr, poResult, awards: awardsThisYr.join('、')
+  });
+  C.logs.unshift(`🏁 S${C.season} 結算（${p.age}歲）：${ppg.toFixed(1)}分 ${rpg.toFixed(1)}板 ${apg.toFixed(1)}助｜${poResult}${awardsThisYr.length?`｜🏅${awardsThisYr.join('、')}`:''}`);
+
+  // 年齡增長與老將衰退曲線（33歲後微幅衰退，但 peakOvr 與 peakStats 永久保留！）
+  updateCareerPeak();
+  p.age++;
+  C.fatigue = 0; C.injury = 0;
+  C.yearsLeft = Math.max(0, C.yearsLeft - 1);
+  if (p.age >= 33) {
+    const phMeta = getStaffGradeMeta(C.crew.physio?.rating || 64);
+    const dec = Math.max(1, (p.age - 32) - (phMeta.lvEq >= 4 ? 1 : 0));
+    ['ath', 'stamina', 'perDef', 'fin'].forEach(k => {
+      if (Math.random() < 0.65) p.stats[k] = clamp(p.stats[k] - rand(0, dec), 40, 99);
+    });
+    p.ovr = calcOvr(p.stats, p);
+  }
+
+  // 刷新私人專家市場
+  C.crewMarket = [
+    genStaffMember('trainer', 66, 82), genStaffMember('trainer', 84, 99),
+    genStaffMember('medical', 66, 82), genStaffMember('medical', 84, 99),
+    genStaffMember('pr', 66, 82),      genStaffMember('pr', 84, 99)
+  ];
+
+  // 年滿 40 歲自動榮耀退休入池！
+  if (p.age >= 40) {
+    retireCareerPlayer(true);
+    return;
+  }
+
+  // 合約到期進入自由市場挑下家；否則自動展開下一賽季
+  if (C.yearsLeft <= 0) {
+    const agMeta = getStaffGradeMeta(C.crew.agent?.rating || 64);
+    const fair = calcSalary(p.ovr, p.age, p.truePot, C.careerTotals.mvps) * agMeta.mult;
+    const t1Cands = [...AI_TEAMS_T1].sort(() => Math.random() - 0.5);
+    C.faOffers = [
+      {
+        teamName: C.teamName, teamAbbr: C.teamAbbr, teamColor: C.teamColor, tier: C.tier,
+        teamStrength: clamp(C.teamStrength + rand(-2, 3), 68, 88),
+        salary: Math.round(fair * 1.05 * 10) / 10, years: 3, tag: '🏠 母隊續約留隊'
+      },
+      {
+        teamName: t1Cands[0].name, teamAbbr: t1Cands[0].abbr, teamColor: t1Cands[0].color, tier: 1,
+        teamStrength: rand(83, 88),
+        salary: Math.round(fair * 0.90 * 10) / 10, years: 3, tag: '👑 爭冠強權邀約'
+      },
+      {
+        teamName: t1Cands[1].name, teamAbbr: t1Cands[1].abbr, teamColor: t1Cands[1].color, tier: 1,
+        teamStrength: rand(71, 77),
+        salary: Math.round(fair * 1.22 * 10) / 10, years: 4, tag: '💰 頂薪老大報價'
+      }
+    ];
+    C.phase = 'offseason_fa';
+  } else {
+    beginNextCareerSeason();
+  }
+}
+
+function acceptCareerFaOffer(idx) {
+  if (!C || !C.faOffers || !C.faOffers[idx]) return;
+  const o = C.faOffers[idx];
+  C.teamName = o.teamName; C.teamAbbr = o.teamAbbr; C.teamColor = o.teamColor;
+  C.tier = o.tier; C.teamStrength = o.teamStrength;
+  C.salary = o.salary; C.yearsLeft = o.years;
+  C.faOffers = [];
+  C.logs.unshift(`✍️ 自由市場簽約！以 ${o.years}年 $${o.salary}M 加盟 ${o.teamName}（${o.tag}）！`);
+  beginNextCareerSeason();
+  saveCareerSave(); render();
+}
+
+function beginNextCareerSeason() {
+  C.season++;
+  C.gameNum = 0;
+  C.explorePoints = 2;
+  C.teamWins = 0;
+  C.teamLosses = 0;
+  C.seasonStats = { gp: 0, pts: 0, reb: 0, ast: 0, stl: 0, blk: 0, min: 0, epmSum: 0 };
+  C.phase = 'regular';
+  C.lastTickTs = Date.now();
+}
+
+function archiveCareerToLegacyPool(isFullRetirement = false) {
+  if (!C) return null;
+  updateCareerPeak();
+  const p = C.player, ct = C.careerTotals;
+  const entry = {
+    legacyId: C.legacyId,
+    name: p.name,
+    pos: p.pos,
+    secPos: Array.isArray(p.secPos) ? [...p.secPos] : [],
+    arch: p.arch,
+    height: p.height, weight: p.weight, wingspan: p.wingspan,
+    physTrait: p.physTrait || '',
+    specialTraits: [...ensurePlayerSpecialTraits(p)],
+    badge: p.badge || '關鍵先生',
+    usage: p.usage || 25,
+    peakOvr: Math.max(C.peakOvr || p.ovr, p.ovr),
+    peakStats: { ...(C.peakStats || p.stats) },
+    statCaps: { ...(p.statCaps || p.stats) },
+    truePot: Math.max(p.truePot, C.peakOvr || p.ovr),
+    careerSeasons: ct.seasons,
+    careerTitles: ct.titles,
+    careerMvps: ct.mvps,
+    careerDpoys: ct.dpoys,
+    careerAllLeague: ct.allLeague,
+    careerPts: ct.pts,
+    careerReb: ct.reb,
+    careerAst: ct.ast,
+    careerGp: ct.gp,
+    retiredAge: p.age,
+    originLabel: C.originLabel,
+    createdAt: Date.now()
+  };
+
+  const existIdx = LEGACY.players.findIndex(x => x.legacyId === C.legacyId);
+  if (existIdx >= 0) LEGACY.players[existIdx] = entry;
+  else LEGACY.players.unshift(entry);
+
+  if (isFullRetirement && !C.archivedToLegacy) {
+    const ptsEarned = 5 + ct.titles * 8 + ct.mvps * 6 + Math.floor(ct.pts / 4000) * 2 + ct.allLeague * 2;
+    LEGACY.legacyPoints += ptsEarned;
+    C.archivedToLegacy = true;
+    saveLegacyPool();
+    return ptsEarned;
+  }
+  saveLegacyPool();
+  return 0;
+}
+
+function snapshotPeakToLegacyNow() {
+  if (!C) return;
+  if (C.careerTotals.seasons < 1 && C.gameNum < 20) {
+    return alert('請先至少累積 20 場比賽或打完第 1 季後，再封存巔峰卡片至經理人傳奇池！');
+  }
+  archiveCareerToLegacyPool(false);
+  saveCareerSave(); render();
+  alert(`📸 封存成功！${C.player.name}（巔峰 OVR ${C.peakOvr}／${C.player.pos}）已同步至「經理人模式 → 市場 → 自培傳奇」名冊，你仍可繼續目前的生涯！`);
+}
+
+function retireCareerPlayer(auto = false) {
+  if (!C) return;
+  if (!auto && C.player.age < 34 && !confirm(`目前 ${C.player.age} 歲尚未達 34 歲退休門檻，確定要提前榮耀退休並將巔峰版加入經理人傳奇池嗎？`)) return;
+  const earnedPts = archiveCareerToLegacyPool(true);
+  C.phase = 'retired';
+  C.logs.unshift(`🏛️ 傳奇謝幕！${C.player.name} 正式退休入選自培傳奇池（巔峰 OVR ${C.peakOvr}），獲得 +${earnedPts} 傳承點數！`);
+  saveCareerSave(); render();
+  alert(`🏛️ 榮耀退休！${C.player.name}（巔峰 OVR ${C.peakOvr}）已永久加入「經理人模式」自培傳奇池！\n獲得 +${earnedPts} 跨生涯傳承點數（目前共 ${LEGACY.legacyPoints} 點）。`);
+}
+
+function resetCareerToCreateNew() {
+  if (C && C.phase !== 'retired' && !confirm('開啟全新球員生涯將覆蓋目前進行中的生涯進度（已封存／退休的傳奇卡片會永久保留），確定嗎？')) return;
+  C = null;
+  careerOfflineSummary = null;
+  saveCareerSave();
+  render();
+}
+
+function adjustCareerSchedule(key, delta) {
+  if (!C) return;
+  const sch = C.schedule;
+  const newVal = clamp(sch[key] + delta, 0, 100);
+  const diff = newVal - sch[key];
+  if (diff === 0) return;
+  // 從其他項目按比例扣除／補回以維持總和 100%
+  const others = ['off', 'def', 'iq', 'rest'].filter(k => k !== key);
+  let rem = diff;
+  for (let pass = 0; pass < 2 && rem !== 0; pass++) {
+    for (const ok of others) {
+      if (rem === 0) break;
+      const take = rem > 0 ? Math.min(rem, sch[ok]) : Math.max(rem, -(100 - sch[ok]));
+      sch[ok] -= take;
+      rem -= take;
+    }
+  }
+  sch[key] += (diff - rem);
+  saveCareerSave(); render();
+}
+
+function applyCareerPreset(preset) {
+  if (!C) return;
+  const presets = {
+    scorer:   { off: 50, def: 15, iq: 15, rest: 20 },
+    threeD:   { off: 35, def: 35, iq: 10, rest: 20 },
+    balanced: { off: 30, def: 25, iq: 20, rest: 25 },
+    recovery: { off: 15, def: 15, iq: 15, rest: 55 }
+  };
+  if (presets[preset]) { C.schedule = { ...presets[preset] }; saveCareerSave(); render(); }
+}
+
+function hireCareerCrew(staffId) {
+  if (!C) return;
+  const idx = (C.crewMarket || []).findIndex(x => x.id === staffId);
+  if (idx === -1) return;
+  const cand = C.crewMarket[idx];
+  const slotMap = { trainer: 'shootCoach', medical: 'physio', pr: 'agent' };
+  const slot = slotMap[cand.role];
+  if (!slot) return;
+  const fee = Math.round(cand.salary * 1.2 * 10) / 10;
+  if (C.cash < fee) return alert(`個人現金不足！聘請 ${cand.name}(${cand.grade}) 需要 $${fee}M（目前 $${C.cash.toFixed(1)}M）。`);
+  C.cash = Math.round((C.cash - fee) * 100) / 100;
+  const prev = C.crew[slot];
+  C.crew[slot] = cand;
+  C.crewMarket.splice(idx, 1);
+  if (prev) C.crewMarket.push(prev);
+  C.logs.unshift(`🤝 聘請私人團隊：${cand.grade} ${cand.name} 加入你的專屬幕僚！`);
+  saveCareerSave(); render();
+}
+
+function upgradeCareerGym() {
+  if (!C) return;
+  const next = CAREER_GYM_LEVELS.find(g => g.lv === C.gymLv + 1);
+  if (!next) return;
+  if (C.cash < next.cost) return alert(`個人現金不足 $${next.cost}M！`);
+  C.cash = Math.round((C.cash - next.cost) * 100) / 100;
+  C.gymLv = next.lv;
+  C.logs.unshift(`🏟️ 私人訓練基地升級至「${next.name}」（訓練效率 ×${next.mult}）！`);
+  saveCareerSave(); render();
+}
+
+function careerManualAdvance(gamesCount) {
+  if (!C || C.phase !== 'regular') return;
+  // 順便補償每場約 20 分鐘的訓練時間，讓手動推進與純放置都能穩定成長
+  for (let i = 0; i < gamesCount && C.phase === 'regular'; i++) {
+    applyCareerTrainingMs(20 * 60000);
+    simOneCareerGame();
+    if (C.pendingEvent) break;
+  }
+  C.lastTickTs = Date.now();
+  saveCareerSave(); render();
+}
+
+function processCareerOfflineCatchUp(showBanner = false) {
+  if (!C || C.phase === 'retired') return false;
+  const ts = ensureCareerTimeSettings();
+  const now = Date.now();
+  const maxCapMs = (ts.offlineCapHours || 72) * 3600000;
+  const elapsed = Math.max(0, Math.min(now - (C.lastTickTs || now), maxCapMs));
+  if (elapsed < 1000) return false;
+
+  const summary = { elapsedMs: elapsed, games: 0, wins: 0, losses: 0, pts: 0, reb: 0, ast: 0, cashEarned: 0, attrUps: 0, highlights: [] };
+  applyCareerTrainingMs(elapsed, summary);
+
+  const effIntervalMs = getEffectiveCareerGameIntervalMs();
+  const blockedByEvent = ts.pauseOnEvent && !!C.pendingEvent;
+  if (C.phase === 'regular' && effIntervalMs > 0 && !blockedByEvent) {
+    C.gameTimerAccMs = (C.gameTimerAccMs || 0) + elapsed;
+    const dueGames = Math.min(82 - C.gameNum, Math.floor(C.gameTimerAccMs / effIntervalMs));
+    C.gameTimerAccMs -= dueGames * effIntervalMs;
+    for (let i = 0; i < dueGames && C.phase === 'regular'; i++) {
+      simOneCareerGame(summary);
+      if (ts.pauseOnEvent && C.pendingEvent) break;
+    }
+  }
+  C.lastTickTs = now;
+  saveCareerSave();
+
+  if (showBanner && (elapsed >= 60000 || summary.games > 0 || summary.attrUps > 0)) {
+    careerOfflineSummary = summary;
+  }
+  return summary.games > 0 || summary.attrUps > 0;
+}
+
+// 生涯模式 1 秒即時倒數與自動開賽推進器（打開彈窗設定時不打斷操作）
+setInterval(() => {
+  if (UI.appMode !== 'career' || !C || C.phase !== 'regular') return;
+  const modalOpen = document.getElementById('modalBackdrop')?.classList.contains('open');
+  if (modalOpen) return;
+
+  const ts = ensureCareerTimeSettings();
+  const effIntervalMs = getEffectiveCareerGameIntervalMs();
+  const now = Date.now();
+  const elapsed = Math.max(0, now - (C.lastTickTs || now));
+  const blockedByEvent = ts.pauseOnEvent && !!C.pendingEvent;
+
+  if (effIntervalMs > 0 && !blockedByEvent) {
+    const projectedAcc = (C.gameTimerAccMs || 0) + elapsed;
+    if (projectedAcc >= effIntervalMs) {
+      processCareerOfflineCatchUp(false);
+      render();
+      return;
+    }
+    const remMs = Math.max(0, effIntervalMs - projectedAcc);
+    const pct = clampF((projectedAcc / effIntervalMs) * 100, 0, 100);
+    const timerEl = document.getElementById('careerNextTimer');
+    const barEl = document.getElementById('careerNextBar');
+    if (timerEl) timerEl.textContent = fmtOfflineDuration(remMs);
+    if (barEl) barEl.style.width = pct.toFixed(1) + '%';
+  }
+  if (elapsed >= 12000) {
+    const changed = processCareerOfflineCatchUp(false);
+    if (changed) render();
+  }
+}, 1000);
+
+function renderCareerCreateScreen() {
+  const covered = getLegacyPositionsCovered();
+  document.getElementById('app').innerHTML = `
+    <div class="topbar">
+      <div class="topbar-row">
+        <div class="team-badge"><div class="team-dot" style="background:#8b5cf6">🌟</div>純放置球員生涯模式</div>
+        <button class="btn btn-sec btn-xs" onclick="switchAppMode('gm')">💼 切回總管模式</button>
+      </div>
+    </div>
+    <div class="container">
+      <div class="card" style="border-color:rgba(192,132,252,0.55)">
+        <div class="card-title"><span>✨ 創建你的專屬球星</span><span class="pill gold">傳承點數 ${LEGACY.legacyPoints}</span></div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:10px">
+          離線自動依 24 小時作息課表練球、自動推進賽程；退休或封存巔峰後，這名球員將永久加入「經理人模式」傳奇球員池支持你！
+        </div>
+        <div class="grid-2" style="margin-bottom:8px">
+          <div><label style="font-size:11px;color:var(--muted)">球員姓名</label><input value="${UI.careerCreateName}" onchange="UI.careerCreateName=this.value"/></div>
+          <div>
+            <label style="font-size:11px;color:var(--muted)">主打位置</label>
+            <select onchange="UI.careerCreatePos=this.value;render()">
+              ${POSITIONS.map(pos => `<option value="${pos}" ${UI.careerCreatePos===pos?'selected':''}>${pos}${covered[pos].length?` (已有${covered[pos].length}位自培)`:' (尚缺)'}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:8px">
+          <div>
+            <label style="font-size:11px;color:var(--muted)">12 種特色球風</label>
+            <select onchange="UI.careerCreateArch=this.value;render()">
+              ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.careerCreateArch===a.name?'selected':''}>${a.name}</option>`).join('')}
+            </select>
+          </div>
+          <div>
+            <label style="font-size:11px;color:var(--muted)">體型基因偏好</label>
+            <select onchange="UI.careerCreateBody=this.value">
+              <option value="balanced" ${UI.careerCreateBody==='balanced'?'selected':''}>⚖️ 標準均衡</option>
+              <option value="tall" ${UI.careerCreateBody==='tall'?'selected':''}>🦒 高大長臂 (+身高/臂展)</option>
+              <option value="tank" ${UI.careerCreateBody==='tank'?'selected':''}>🦏 壯碩坦克 (+體重/終結)</option>
+              <option value="agile" ${UI.careerCreateBody==='agile'?'selected':''}>⚡ 輕盈敏捷 (+爆發/抄截)</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:10px">
+          <label style="font-size:11px;color:var(--muted)">開局出身路線</label>
+          <div class="grid-2" style="margin-top:4px">
+            <button onclick="UI.careerCreateOrigin='lottery';render()" style="text-align:left;padding:8px;border-radius:10px;cursor:pointer;border:1px solid ${UI.careerCreateOrigin==='lottery'?'var(--accent)':'var(--border)'};background:${UI.careerCreateOrigin==='lottery'?'var(--accent-soft)':'rgba(15,23,42,0.78)'};color:var(--text)">
+              <div style="font-size:12px;font-weight:800">🌟 樂透高順位新秀</div>
+              <div style="font-size:9px;color:var(--muted)">主聯盟起步・較高初始評分與代言</div>
+            </button>
+            <button onclick="UI.careerCreateOrigin='undrafted';render()" style="text-align:left;padding:8px;border-radius:10px;cursor:pointer;border:1px solid ${UI.careerCreateOrigin==='undrafted'?'var(--accent)':'var(--border)'};background:${UI.careerCreateOrigin==='undrafted'?'var(--accent-soft)':'rgba(15,23,42,0.78)'};color:var(--text)">
+              <div style="font-size:12px;font-weight:800">🔥 落選草根逆襲</div>
+              <div style="font-size:9px;color:var(--muted)">次級 10 隊起步・體驗逆襲主聯盟</div>
+            </button>
+          </div>
+        </div>
+        ${LEGACY.legacyPoints >= 10 ? `
+          <label style="display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;background:rgba(251,191,36,0.12);border:1px solid var(--gold);margin-bottom:10px;font-size:11px;cursor:pointer">
+            <input type="checkbox" style="width:auto" ${UI.careerCreateUseLegacy?'checked':''} onchange="UI.careerCreateUseLegacy=this.checked;render()"/>
+            <span>👑 消耗 <strong>10 傳承點數</strong> 啟用「世代傳承」（開局 OVR+3、潛力+2、終身訓練效率 +25%）</span>
+          </label>
+        ` : ''}
+        <button class="btn btn-block" onclick="startNewCareerIdle()">🚀 開啟純放置球員生涯</button>
+      </div>
+
+      ${LEGACY.players.length > 0 ? `
+        <div class="card">
+          <div class="card-title"><span>🏛️ 已培養的自培傳奇（${LEGACY.players.length} 人）</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:5px">
+            ${LEGACY.players.map(lp => `<span class="tag gold">${lp.pos} ${lp.name} (巔峰 ${lp.peakOvr})</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderCareerIdleApp() {
+  if (!C) { renderCareerCreateScreen(); return; }
+  const p = C.player;
+  const role = getCareerRole(p.ovr);
+  const ss = C.seasonStats;
+  const gp = ss.gp || 0;
+  const ppg = gp ? (ss.pts / gp).toFixed(1) : '-';
+  const rpg = gp ? (ss.reb / gp).toFixed(1) : '-';
+  const apg = gp ? (ss.ast / gp).toFixed(1) : '-';
+  const epm = gp ? (ss.epmSum / gp) : 0;
+  const ts = ensureCareerTimeSettings();
+  const effIntervalMs = getEffectiveCareerGameIntervalMs();
+  const liveAccMs = (C.gameTimerAccMs || 0) + Math.max(0, Date.now() - (C.lastTickTs || Date.now()));
+  const nextRemMs = effIntervalMs > 0 ? Math.max(0, effIntervalMs - liveAccMs) : 0;
+  const nextPct = effIntervalMs > 0 ? clampF((liveAccMs / effIntervalMs) * 100, 0, 100) : 0;
+  const gymCur = CAREER_GYM_LEVELS.find(g => g.lv === C.gymLv) || CAREER_GYM_LEVELS[0];
+  const gymNext = CAREER_GYM_LEVELS.find(g => g.lv === C.gymLv + 1);
+
+  document.documentElement.style.setProperty('--accent', C.teamColor || '#8b5cf6');
+  let bodyHtml = '';
+
+  if (careerOfflineSummary) {
+    const s = careerOfflineSummary;
+    bodyHtml += `
+      <div class="card" style="border-color:var(--gold);background:rgba(251,191,36,0.12)">
+        <div class="card-title"><span>☀️ 離線回歸戰報（離線 ${fmtOfflineDuration(s.elapsedMs)}）</span><button class="btn btn-sec btn-xs" onclick="careerOfflineSummary=null;render()">收起</button></div>
+        <div style="font-size:12px;line-height:1.6">
+          • 離線自動完賽 <strong>${s.games} 場</strong>（${s.wins}勝 ${s.losses}敗），期間場均 <strong>${s.games?(s.pts/s.games).toFixed(1):0}分 ${s.games?(s.reb/s.games).toFixed(1):0}板 ${s.games?(s.ast/s.games).toFixed(1):0}助</strong><br>
+          • 離線課表特訓共提升 <strong>+${s.attrUps} 點</strong>屬性｜進帳個人收入 <strong style="color:var(--green)">+$${s.cashEarned.toFixed(2)}M</strong>
+          ${s.highlights.length ? `<br>• 🔥 精彩場次：${s.highlights.slice(0,3).join('、')}` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  if (UI.careerTab === 'home') {
+    bodyHtml += `
+      ${C.pendingEvent ? `
+        <div class="card" style="border-color:var(--gold);background:linear-gradient(145deg, rgba(249,115,22,0.22), rgba(15,23,42,0.95))">
+          <div class="card-title"><span>${C.pendingEvent.title}</span><span class="pill gold">${C.pendingEvent.cat || '隨機機緣'}</span></div>
+          <div style="font-size:12px;color:#f8fafc;margin-bottom:8px;line-height:1.5">${C.pendingEvent.desc}</div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${C.pendingEvent.choices.map(ch => `<button class="btn btn-sm btn-block" style="text-align:left;justify-content:flex-start" onclick="resolveCareerEvent(${ch.idx})">${ch.label}</button>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${C.phase === 'offseason_fa' ? `
+        <div class="card" style="border-color:var(--green);background:rgba(52,211,153,0.1)">
+          <div class="card-title"><span>💼 休賽季自由市場：挑選下一份合約</span><span class="pill green">3 隊報價</span></div>
+          ${(C.faOffers || []).map((o, idx) => `
+            <div class="p-row">
+              <div style="flex:1">
+                <div style="font-size:13px;font-weight:800">${o.teamName} <span class="tag gold">${o.tag}</span></div>
+                <div style="font-size:10px;color:var(--muted)">Tier ${o.tier} • 球隊戰力 ${o.teamStrength} • ${o.years}年 <strong style="color:var(--gold)">$${o.salary}M/年</strong></div>
+              </div>
+              <button class="btn btn-xs" onclick="acceptCareerFaOffer(${idx})">簽約加盟</button>
+            </div>
+          `).join('')}
+        </div>
+      ` : C.phase === 'retired' ? `
+        <div class="card" style="border-color:var(--gold);background:rgba(168,85,247,0.16)">
+          <div class="card-title"><span>🏛️ 傳奇生涯圓滿落幕！</span><span class="pill gold">已入傳奇池</span></div>
+          <div style="font-size:12px;color:#f3e8ff;margin-bottom:10px">
+            ${p.name}（巔峰 OVR ${C.peakOvr}）已永久加入經理人模式自培傳奇名冊！你可以切回總管模式徵召他，或立刻培養下一個位置的傳奇球星！
+          </div>
+          <div class="grid-2">
+            <button class="btn btn-sm" onclick="switchAppMode('gm');UI.tab='trade';UI.tradeSub='legacy';render()">💼 去經理人徵召他</button>
+            <button class="btn btn-sec btn-sm" onclick="resetCareerToCreateNew()">✨ 培養下一位球星</button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <div class="card-title">
+          <span>${p.name} <span class="tag">${formatPos(p)}</span><span class="tag gold">${p.arch}</span></span>
+          <span class="pill gold">OVR ${p.ovr} (巔峰 ${C.peakOvr})</span>
+        </div>
+        <div style="font-size:11px;color:#cbd5e1;margin-bottom:6px">
+          ${p.age}歲 • ${p.height}cm/${p.weight}kg/展${p.wingspan} • 效力 <strong style="color:var(--cyan)">${C.teamName}</strong> (T${C.tier} • ${C.teamWins}-${C.teamLosses}) • 定位：<strong>${role.name} (${role.mpg}分)</strong>
+        </div>
+        <div style="margin-bottom:8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+          <span style="font-size:10px;color:var(--muted)">特殊能力：</span>
+          ${ensurePlayerSpecialTraits(p).length
+            ? ensurePlayerSpecialTraits(p).map(tid => getTraitTagHtml(tid, true)).join('')
+            : `<span style="font-size:10px;color:var(--muted)">尚無（透過比賽奇遇或休假探索領悟）</span>`}
+        </div>
+        <div class="grid-4" style="margin-bottom:8px">
+          <div class="stat-box"><div class="stat-lbl">場均得分</div><div class="stat-val" style="color:var(--gold)">${ppg}</div></div>
+          <div class="stat-box"><div class="stat-lbl">場均籃板</div><div class="stat-val">${rpg}</div></div>
+          <div class="stat-box"><div class="stat-lbl">場均助攻</div><div class="stat-val">${apg}</div></div>
+          <div class="stat-box"><div class="stat-lbl">平均 EPM</div><div class="stat-val" style="color:${epm>=0?'var(--green)':'var(--red)'}">${gp?(epm>=0?'+':'')+epm.toFixed(1):'-'}</div></div>
+        </div>
+        <div class="grid-4" style="margin-bottom:10px">
+          <div class="stat-box"><div class="stat-lbl">賽季進度</div><div class="stat-val" style="font-size:13px">S${C.season} ${C.gameNum}/82</div></div>
+          <div class="stat-box"><div class="stat-lbl">疲勞 / 狀態</div><div class="stat-val" style="font-size:12px;color:${C.injury>0?'var(--red)':C.fatigue>70?'var(--gold)':'var(--green)'}">${C.injury>0?`傷缺${C.injury}場`:`疲勞${Math.round(C.fatigue)}%`}</div></div>
+          <div class="stat-box"><div class="stat-lbl">個人現金</div><div class="stat-val" style="font-size:13px;color:var(--green)">$${C.cash.toFixed(1)}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">人氣 / 冠軍</div><div class="stat-val" style="font-size:12px">${C.fans} / ${C.careerTotals.titles}冠</div></div>
+        </div>
+
+        ${C.phase === 'regular' ? `
+          <div style="padding:9px 10px;border-radius:10px;background:rgba(15,23,42,0.85);border:1px solid rgba(56,189,248,0.35);margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:5px">
+              <span style="font-size:11px;color:var(--cyan)">
+                ⏱️ 放置流速 <strong style="color:var(--gold)">${ts.timeScale}x</strong>：${effIntervalMs > 0 ? (ts.pauseOnEvent && C.pendingEvent ? '<strong style="color:var(--gold)">等待抉擇暫停中</strong>' : `距下場 <strong id="careerNextTimer">${fmtOfflineDuration(nextRemMs)}</strong>`) : '<strong style="color:var(--muted)">已暫停自動開賽</strong>'}
+              </span>
+              <button class="btn btn-sec btn-xs" style="border-color:var(--gold);color:var(--gold)" onclick="openCareerSpeedModal()">⚙️ 速率設定</button>
+            </div>
+            ${effIntervalMs > 0 ? `<div class="bar-bg" style="height:5px;margin-bottom:6px"><div id="careerNextBar" class="bar-fill" style="width:${nextPct.toFixed(1)}%;background:var(--cyan)"></div></div>` : ''}
+            <div style="display:flex;gap:4px;margin-bottom:7px;flex-wrap:wrap;align-items:center">
+              <button class="btn btn-xs ${ts.baseGameIntervalSec===0?'':'btn-sec'}" onclick="setCareerTimeSetting('baseGameIntervalSec', ${ts.baseGameIntervalSec===0?600:0})">${ts.baseGameIntervalSec===0?'▶️ 恢復':'⏸️ 暫停'}</button>
+              ${[1, 2, 5, 10, 30].map(sc => `
+                <button class="btn btn-xs ${ts.baseGameIntervalSec>0 && ts.timeScale===sc?'':'btn-sec'}" onclick="if(C.timeSettings.baseGameIntervalSec===0) C.timeSettings.baseGameIntervalSec=600; setCareerTimeSetting('timeScale', ${sc})">${sc}x</button>
+              `).join('')}
+              <span style="font-size:9px;color:var(--muted);margin-left:auto">${effIntervalMs>0?`約${fmtCompactSec(effIntervalMs/1000)}/場`:'手動模式'}</span>
+            </div>
+            <div class="grid-3">
+              <button class="btn btn-xs" onclick="careerManualAdvance(1)">⏭️ 打 1 場</button>
+              <button class="btn btn-sec btn-xs" onclick="careerManualAdvance(10)">⏩ 快轉 10 場</button>
+              <button class="btn btn-sec btn-xs" onclick="careerManualAdvance(82)">⚡ 完賽本季</button>
+            </div>
+          </div>
+        ` : ''}
+
+        <div class="grid-3">
+          <button class="btn btn-sec btn-xs" style="border-color:var(--cyan);color:var(--cyan)" ${C.phase!=='regular'||(C.explorePoints||0)<=0?'disabled':''} onclick="exploreCareerOpportunity()">🎲 機緣探索(${C.explorePoints||0})</button>
+          <button class="btn btn-sec btn-xs" onclick="snapshotPeakToLegacyNow()">📸 封存巔峰卡片</button>
+          <button class="btn btn-sec btn-xs" style="border-color:var(--gold);color:var(--gold)" onclick="retireCareerPlayer(false)">🕊️ ${p.age>=34?'榮耀退休':'提前退休'}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>📜 生涯動態日誌</span><span class="pill">總得分 ${C.careerTotals.pts}</span></div>
+        <div style="max-height:190px;overflow-y:auto;font-size:11px;color:#cbd5e1;line-height:1.55">
+          ${(C.logs || []).slice(0, 18).map(l => `<div style="border-bottom:1px solid rgba(148,163,184,0.1);padding:3px 0">${l}</div>`).join('')}
+        </div>
+      </div>
+    `;
+  } else if (UI.careerTab === 'train') {
+    const sch = C.schedule;
+    const rows = [
+      ['off', '🎯 進攻投射特訓', '提升三分、中距離與近框終結', Math.round(C.xp.off), 'var(--gold)'],
+      ['def', '🛡️ 防守體能特訓', '提升單防、護框、籃板、抄截與爆發', Math.round(C.xp.def), 'var(--cyan)'],
+      ['iq',  '🧠 球商組織研讀', '提升組織控場、籃球智商與體力續航', Math.round(C.xp.iq), '#a78bfa'],
+      ['rest','🛌 物理恢復與睡眠', '降低比賽疲勞、預防拉傷（建議 ≥20%）', null, 'var(--green)']
+    ];
+    const s = p.stats, caps = p.statCaps || {};
+    bodyHtml += `
+      <div class="card">
+        <div class="card-title"><span>📅 24 小時日常課表配比（總和 100%）</span><span class="pill gold" style="cursor:pointer" onclick="openCareerSpeedModal()">流速 ${ts.timeScale}x • 效率 ×${(gymCur.mult * ts.trainRateMult).toFixed(2)} ⚙️</span></div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:8px">關閉網頁離線期間會依下列配比自動累積訓練經驗與恢復體力：</div>
+        <div class="grid-4" style="margin-bottom:10px">
+          <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('scorer')">🎯 得分王</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('threeD')">🛡️ 3D側翼</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('balanced')">⚖️ 均衡</button>
+          <button class="btn btn-sec btn-xs" onclick="applyCareerPreset('recovery')">🛌 養傷</button>
+        </div>
+        ${rows.map(([k, lbl, desc, xpVal, col]) => `
+          <div style="padding:8px;border-radius:10px;background:rgba(15,23,42,0.8);border:1px solid var(--border);margin-bottom:7px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+              <div><strong style="font-size:12px;color:${col}">${lbl}</strong><div style="font-size:9px;color:var(--muted)">${desc}</div></div>
+              <div style="display:flex;align-items:center;gap:5px">
+                <button class="btn btn-sec btn-xs" onclick="adjustCareerSchedule('${k}', -5)">-5%</button>
+                <strong style="min-width:34px;text-align:center;font-size:12px">${sch[k]}%</strong>
+                <button class="btn btn-sec btn-xs" onclick="adjustCareerSchedule('${k}', 5)">+5%</button>
+              </div>
+            </div>
+            ${xpVal !== null ? `<div class="bar-bg" style="height:5px"><div class="bar-fill" style="width:${clamp(xpVal,0,100)}%;background:${col}"></div></div>` : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>⚡ 已習得特殊能力（青特 / 金特 / 紅特）</span><span class="pill">${ensurePlayerSpecialTraits(p).length} 項</span></div>
+        ${ensurePlayerSpecialTraits(p).length === 0 ? `
+          <div style="font-size:11px;color:var(--muted)">目前尚未習得特殊能力。推進賽程或點擊「🎲 機緣探索」即可觸發實況野球風奇遇，習得青特、進化金特，或注意避開負面紅特！</div>
+        ` : ensurePlayerSpecialTraits(p).map(tid => {
+          const tr = POWER_PRO_TRAITS[tid];
+          if (!tr) return '';
+          return `
+            <div class="p-row" style="padding:7px 9px">
+              <div style="flex:1">
+                <div>${getTraitTagHtml(tid, false)} <span style="font-size:10px;color:var(--muted)">[${tr.cat}]</span></div>
+                <div style="font-size:10px;color:#cbd5e1;margin-top:3px">${tr.desc}</div>
+              </div>
+              ${tr.tier === 'red' ? `<button class="btn btn-sec btn-xs" style="color:var(--green);border-color:var(--green)" onclick="cureCareerRedTrait('${tid}')">🏥 矯正($2.5M)</button>` : ''}
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>📊 12 項屬性與單項潛力天花板</span><span class="pill">潛力 ${p.truePot}</span></div>
+        ${renderPlayerRadarSvg(s, caps)}
+        <div class="grid-2">
+          ${[
+            ['終結',s.fin,caps.fin],['中距',s.mid,caps.mid],['三分',s.three,caps.three],['組織',s.play,caps.play],
+            ['單防',s.perDef,caps.perDef],['護框',s.rimDef,caps.rimDef],['籃板',s.reb,caps.reb],['抄截',s.steal,caps.steal],
+            ['身材',s.size,s.size],['體能',s.ath,caps.ath],['球商',s.iq,caps.iq],['續航',s.stamina,caps.stamina]
+          ].map(([l, v, c]) => `
+            <div class="bar-wrap">
+              <div class="bar-head"><span>${l}</span><strong>${v} <span style="font-size:9px;color:var(--muted)">/上限${c??v}</span></strong></div>
+              <div class="bar-bg"><div class="bar-fill" style="width:${v}%;background:${v>=85?'var(--gold)':v>=75?'var(--cyan)':'#64748b'}"></div></div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  } else if (UI.careerTab === 'team') {
+    const crewSlots = [
+      ['shootCoach', '🎯 私人投籃教練', '加速進攻投射特訓與突破上限機率'],
+      ['physio',     '🩺 專屬體能防護師', '加速防守體能並降低疲勞受傷風險'],
+      ['agent',      '🤝 王牌經紀人', '拉高續約報價與每場商業代言收益']
+    ];
+    bodyHtml += `
+      <div class="card">
+        <div class="card-title"><span>🏟️ 私人訓練場館</span><span class="pill gold">現金 $${C.cash.toFixed(1)}M</span></div>
+        <div class="p-row">
+          <div style="flex:1">
+            <div style="font-size:13px;font-weight:800">${gymCur.name} <span class="pill">Lv.${C.gymLv}/5</span></div>
+            <div style="font-size:10px;color:var(--muted)">目前離線訓練效率 ×${gymCur.mult}${gymNext?` → 下一級「${gymNext.name}」×${gymNext.mult}`:'（已滿級）'}</div>
+          </div>
+          <button class="btn btn-xs" ${!gymNext?'disabled':''} onclick="upgradeCareerGym()">${gymNext?`升級 $${gymNext.cost}M`:'滿級'}</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>👔 現任私人專家團隊</span></div>
+        ${crewSlots.map(([k, lbl, desc]) => {
+          const m = C.crew[k];
+          const gm = getStaffGradeMeta(m.rating);
+          return `
+            <div class="p-row" style="padding:7px 9px">
+              <div class="ovr-badge" style="color:${gm.color};border-color:${gm.color};font-size:13px">${m.grade}</div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:12px;font-weight:800">${lbl}：${m.name} (${m.rating})</div>
+                <div style="font-size:10px;color:var(--muted)">${m.trait?`<span class="tag gold">${m.trait}</span>`:''}${desc}</div>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>🤝 聘請更強私人專家</span></div>
+        ${(C.crewMarket || []).map(c => {
+          const gm = getStaffGradeMeta(c.rating);
+          const roleLbl = c.role === 'trainer' ? '🎯 投籃教練' : c.role === 'medical' ? '🩺 體能防護' : '🤝 經紀人';
+          const fee = Math.round(c.salary * 1.2 * 10) / 10;
+          return `
+            <div class="p-row" style="padding:7px 9px">
+              <div class="ovr-badge" style="color:${gm.color};border-color:${gm.color};font-size:13px">${c.grade}</div>
+              <div style="flex:1;min-width:0">
+                <div style="font-size:12px;font-weight:800">${c.name} <span class="tag">${roleLbl}</span> ${c.trait?`<span class="tag gold">${c.trait}</span>`:''}</div>
+                <div style="font-size:10px;color:var(--muted)">評分 ${c.rating} • 聘金 $${fee}M</div>
+              </div>
+              <button class="btn btn-xs" onclick="hireCareerCrew('${c.id}')">聘請</button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  } else {
+    const covered = getLegacyPositionsCovered();
+    bodyHtml += `
+      <div class="card" style="border-color:rgba(192,132,252,0.55)">
+        <div class="card-title"><span>🌟 五位置自培先發殿堂</span><span class="pill gold">傳承點數 ${LEGACY.legacyPoints}</span></div>
+        <div class="grid-5" style="margin-bottom:10px">
+          ${POSITIONS.map(pos => {
+            const top = covered[pos][0];
+            return `
+              <div class="stat-box" style="border-color:${top?'rgba(192,132,252,0.7)':'var(--border)'}">
+                <div class="stat-lbl">${pos}</div>
+                <div class="stat-val" style="font-size:12px;color:${top?'var(--gold)':'var(--muted)'}">${top ? top.peakOvr : '空缺'}</div>
+                <div style="font-size:9px;color:#cbd5e1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${top ? top.name.slice(0,5) : '-'}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+        <div class="grid-2">
+          <button class="btn btn-sm" onclick="switchAppMode('gm');UI.tab='trade';UI.tradeSub='legacy';render()">💼 去總管模式徵召</button>
+          <button class="btn btn-sec btn-sm" onclick="resetCareerToCreateNew()">✨ 開新球員培養下個位置</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>🏛️ 歷代自培傳奇名冊（${LEGACY.players.length} 人）</span></div>
+        ${LEGACY.players.length === 0 ? `<div style="font-size:12px;color:var(--muted);text-align:center;padding:12px 0">尚無入池球員，在生涯頁點擊「封存巔峰卡片」或退休即可永久保存！</div>` : LEGACY.players.map(lp => `
+          <div class="p-row">
+            <div class="ovr-badge ovr-gold">${lp.peakOvr}</div>
+            <div style="flex:1;min-width:0">
+              <div style="font-size:12px;font-weight:800">${lp.name} <span class="tag">${lp.pos}</span> <span class="tag gold">${lp.arch}</span></div>
+              <div style="font-size:10px;color:var(--muted)">${lp.careerSeasons}季・${lp.careerTitles}冠・${lp.careerMvps}MVP・生涯${lp.careerPts}分</div>
+            </div>
+            <button class="btn btn-sec btn-xs" style="color:var(--red)" onclick="removeLegacyPlayer('${lp.legacyId}')">移除</button>
+          </div>
+        `).join('')}
+      </div>
+
+      ${C.history.length ? `
+        <div class="card">
+          <div class="card-title">📖 本球員逐季成績紀錄</div>
+          ${C.history.map(h => `
+            <div style="font-size:11px;padding:4px 0;border-bottom:1px solid var(--border)">
+              <strong>S${h.season} (${h.age}歲)</strong> ${h.team} (${h.record}) • <strong>${h.line}</strong> • OVR ${h.ovr} • ${h.poResult} ${h.awards?`<span class="tag gold">${h.awards}</span>`:''}
+            </div>
+          `).join('')}
+        </div>
+      ` : ''}
+    `;
+  }
+
+  document.getElementById('app').innerHTML = `
+    <div class="topbar">
+      <div class="topbar-row">
+        <div class="team-badge"><div class="team-dot" style="background:${C.teamColor}">${C.teamAbbr}</div>${p.name} <span class="pill gold">OVR ${p.ovr}</span></div>
+        <button class="btn btn-sec btn-xs" onclick="switchAppMode('gm')">💼 切回總管</button>
+      </div>
+    </div>
+    <div class="container">${bodyHtml}</div>
+    <nav class="nav" style="grid-template-columns:repeat(4,1fr)">
+      <button class="nav-item ${UI.careerTab==='home'?'active':''}" onclick="UI.careerTab='home';render()"><span class="nav-icon">🏀</span>生涯</button>
+      <button class="nav-item ${UI.careerTab==='train'?'active':''}" onclick="UI.careerTab='train';render()"><span class="nav-icon">📅</span>課表</button>
+      <button class="nav-item ${UI.careerTab==='team'?'active':''}" onclick="UI.careerTab='team';render()"><span class="nav-icon">💎</span>團隊</button>
+      <button class="nav-item ${UI.careerTab==='legacy'?'active':''}" onclick="UI.careerTab='legacy';render()"><span class="nav-icon">🏛️</span>傳承</button>
+    </nav>
+  `;
+}
+
+
 // ===== Main Render =====
 function render() {
+  if (UI.appMode === 'career') { renderCareerIdleApp(); return; }
   if (!G) { renderInitWizard(); return; }
   const user = getUserTeam(), cap = getCapInfo(user), lineup = evaluateLineup(user);
   document.documentElement.style.setProperty('--accent', user.color);
@@ -8235,8 +10442,9 @@ function render() {
         <button class="subtab ${UI.tradeSub==='trade'?'active':''}" onclick="UI.tradeSub='trade';render()">🔄 球隊交易</button>
         <button class="subtab ${UI.tradeSub==='inbox'?'active':''}" onclick="UI.tradeSub='inbox';render()">📬 交易信箱 (${offers.length})</button>
         <button class="subtab ${UI.tradeSub==='fa'?'active':''}" onclick="UI.tradeSub='fa';render()">💼 自由市場 (${(G.faPool||[]).length})</button>
+        <button class="subtab ${UI.tradeSub==='legacy'?'active':''}" onclick="UI.tradeSub='legacy';render()">🌟 自培傳奇 (${(LEGACY.players||[]).length})</button>
       </div>
-      ${UI.tradeSub === 'inbox' ? renderTradeInbox() : UI.tradeSub === 'fa' ? renderInSeasonFaView() : `
+      ${UI.tradeSub === 'inbox' ? renderTradeInbox() : UI.tradeSub === 'fa' ? renderInSeasonFaView() : UI.tradeSub === 'legacy' ? renderLegacyPoolTabInGm() : `
         ${deadlinePassed ? `<div class="card" style="background:rgba(248,113,113,0.12);border-color:var(--red);padding:10px;font-size:12px">🔒 第 ${TRADE_DEADLINE} 場交易截止日已過，本季例行賽不再開放球隊交易！可切換至「自由市場」撿漏。</div>` : ''}
         <div class="card">
           <div class="card-title">
@@ -8346,6 +10554,19 @@ function render() {
     };
 
     const renderOpsView = () => `
+      <div class="card" style="padding:10px 12px;border-color:rgba(56,189,248,0.38)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px">
+          <span style="font-size:12px;font-weight:800;color:var(--cyan)">⏱️ 離線任務時間流速</span>
+          <span class="pill gold">${getOpsTimeScale()}x ${getOpsTimeScale()===1?'(標準真實時間)':'(自訂流速)'}</span>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+          ${[0.5, 1, 2, 5, 10, 30].map(sc => `
+            <button class="btn btn-xs ${getOpsTimeScale()===sc?'':'btn-sec'}" onclick="setOpsTimeScale(${sc})">${sc}x</button>
+          `).join('')}
+          <button class="btn btn-sec btn-xs" style="margin-left:auto" onclick="const v=prompt('輸入自訂離線任務時間倍率 (0.25 ～ 60，例如 4 代表快 4 倍)：', '${getOpsTimeScale()}'); if(v!==null && !isNaN(Number(v))) setOpsTimeScale(Number(v));">⚙️ 自訂</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-title"><span>🔍 情蒐中心：調查下一戰對手（離線計時）</span><span class="pill gold">Lv.${G.facilities.analytics}</span></div>
         ${G.scoutReport && nextOpp && G.scoutReport.oppId === nextOpp.id ? `
@@ -8353,17 +10574,32 @@ function render() {
             ✅ 已完成 <strong>${G.scoutReport.oppName}</strong> 的「${G.scoutReport.tierName}」：勝率加成 <strong>+${G.scoutReport.winBoost}%</strong>
             ${G.scoutReport.revealTactic ? `<div style="color:var(--cyan);margin-top:2px">預設陣式：${getTacticNameByKey(G.scoutReport.oppOff)} / ${getTacticNameByKey(G.scoutReport.oppDef)}</div>` : ''}
           </div>
-        ` : tasks.scout ? renderTaskStatusBox('scout') : nextOpp ? `
-          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">下一戰對手：<strong style="color:var(--cyan)">${nextOpp.name} (${nextOpp.wins}-${nextOpp.losses})</strong>｜情蒐等級越高耗時越長、加成越大：</div>
-          <div class="grid-2">
-            ${Object.entries(SCOUT_TIERS).map(([k, t]) => `
-              <button class="btn btn-sec btn-xs" style="flex-direction:column;align-items:flex-start;padding:7px;text-align:left" onclick="startStaffTask('scout',{tier:'${k}'})">
-                <div style="font-weight:800;color:#f8fafc">${t.name} <span style="color:var(--gold)">$${t.cost}M</span></div>
-                <div style="font-size:9px;color:var(--muted)">約 ${t.hours}h • 勝率 +${t.winBoost}%</div>
-              </button>
-            `).join('')}
-          </div>
-        ` : `<div style="font-size:11px;color:var(--muted)">目前非例行賽期間，無下一戰對手。</div>`}
+        ` : tasks.scout ? renderTaskStatusBox('scout') : nextOpp ? (() => {
+          const stfS = getStaff('scout');
+          const spd = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.42, 1.30);
+          return `
+            <div style="font-size:11px;color:var(--muted);margin-bottom:8px">
+              下一戰：<strong style="color:var(--cyan)">${nextOpp.name} (${nextOpp.wins}-${nextOpp.losses})</strong>｜<span style="color:var(--green)">⏳ 用時間跑超低價</span>，<span style="color:var(--gold)">⚡ 即時完成需加價</span>：
+            </div>
+            <div class="grid-2">
+              ${Object.entries(SCOUT_TIERS).map(([k, t]) => {
+                const estH = Math.round(t.hours * spd * 10) / 10;
+                return `
+                  <div style="padding:7px;border-radius:9px;background:rgba(15,23,42,0.82);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;gap:5px">
+                    <div>
+                      <div style="font-size:11px;font-weight:800;color:#f8fafc">${t.name} <span style="color:var(--cyan)">+${t.winBoost}%</span></div>
+                      <div style="font-size:9px;color:var(--muted);line-height:1.35">${t.desc}</div>
+                    </div>
+                    <div style="display:flex;gap:4px">
+                      <button class="btn btn-sec btn-xs" style="flex:1;padding:4px 4px;border-color:rgba(52,211,153,0.4)" onclick="startStaffTask('scout',{tier:'${k}',instant:false})">⏳ ${estH}h $${t.cost}M</button>
+                      <button class="btn btn-xs" style="flex:1;padding:4px 4px;background:rgba(251,191,36,0.22);color:var(--gold);border:1px solid var(--gold)" onclick="startStaffTask('scout',{tier:'${k}',instant:true})">⚡ 即時 $${t.instantCost}M</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        })() : `<div style="font-size:11px;color:var(--muted)">目前非例行賽期間，無下一戰對手。</div>`}
       </div>
 
       <div class="card">
@@ -8423,14 +10659,62 @@ function render() {
         `}
       </div>
 
+      <div class="card" style="border-color:rgba(56,189,248,0.4)">
+        <div class="card-title"><span>🎯 球探定向搜尋（指定位置＋指定球風）</span><span class="pill">${getStaff('scout').grade} 球探</span></div>
+        ${tasks.targetScout ? renderTaskStatusBox('targetScout') : (() => {
+          const stfS = getStaff('scout');
+          const spd = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.45, 1.30);
+          const estH = Math.round(3.0 * spd * 10) / 10;
+          return `
+            <div style="font-size:10px;color:var(--muted);margin-bottom:6px">
+              指派球探針對你想要的陣容風格精準找人：完成後將直接置頂於<strong>自由市場</strong>或<strong>下屆選秀池</strong>（含 🎯 標記）。
+            </div>
+            <div class="grid-3" style="margin-bottom:6px">
+              <select style="font-size:11px;padding:6px" onchange="UI.targetScoutPos=this.value;render()">
+                <option value="ALL" ${UI.targetScoutPos==='ALL'?'selected':''}>不限位置</option>
+                ${POSITIONS.map(pos => `<option value="${pos}" ${UI.targetScoutPos===pos?'selected':''}>${pos}</option>`).join('')}
+              </select>
+              <select style="font-size:11px;padding:6px" onchange="UI.targetScoutArch=this.value;render()">
+                ${ARCHETYPES.map(a => `<option value="${a.name}" ${UI.targetScoutArch===a.name?'selected':''}>${a.name}</option>`).join('')}
+              </select>
+              <select style="font-size:11px;padding:6px" onchange="UI.targetScoutDest=this.value;render()">
+                <option value="fa" ${UI.targetScoutDest==='fa'?'selected':''}>💼 自由市場</option>
+                <option value="draft" ${UI.targetScoutDest==='draft'?'selected':''}>🎓 選秀池鎖定</option>
+              </select>
+            </div>
+            <div class="grid-2">
+              <button class="btn btn-sec btn-xs" style="border-color:rgba(52,211,153,0.45)" onclick="startStaffTask('targetScout',{pos:UI.targetScoutPos,archName:UI.targetScoutArch,dest:UI.targetScoutDest,instant:false})">⏳ 時間跑 (${estH}h • $0.3M)</button>
+              <button class="btn btn-xs" style="background:rgba(251,191,36,0.22);color:var(--gold);border:1px solid var(--gold)" onclick="startStaffTask('targetScout',{pos:UI.targetScoutPos,archName:UI.targetScoutArch,dest:UI.targetScoutDest,instant:true})">⚡ 加急即時完成 ($2.4M)</button>
+            </div>
+          `;
+        })()}
+      </div>
+
       <div class="card">
         <div class="card-title"><span>🌐 球探尋寶 & 🏟️ 主場公關營運</span><span class="pill gold">現金 $${user.cash}M</span></div>
-        ${tasks.prospect ? renderTaskStatusBox('prospect') : `
-          <div class="grid-2" style="margin-bottom:8px">
-            <button class="btn btn-sec btn-xs" onclick="startStaffTask('prospect',{mode:'draft'})">🎓 提前考察新秀 (4h/$1.5M)</button>
-            <button class="btn btn-sec btn-xs" onclick="startStaffTask('prospect',{mode:'overseas'})">🌐 海外尋寶挖角 (6h/$2.5M)</button>
-          </div>
-        `}
+        ${tasks.prospect ? renderTaskStatusBox('prospect') : (() => {
+          const stfS = getStaff('scout');
+          const spd = clampF(stfS.meta.speedMult * (1 - ((G.facilities.analytics || 1) - 1) * 0.06), 0.45, 1.30);
+          return `
+            <div class="grid-2" style="margin-bottom:8px">
+              ${Object.entries(PROSPECT_TIERS).map(([k, pt]) => {
+                const estH = Math.round(pt.hours * spd * 10) / 10;
+                return `
+                  <div style="padding:7px;border-radius:9px;background:rgba(15,23,42,0.82);border:1px solid var(--border);display:flex;flex-direction:column;justify-content:space-between;gap:5px">
+                    <div>
+                      <div style="font-size:11px;font-weight:800;color:#f8fafc">${pt.shortName}</div>
+                      <div style="font-size:9px;color:var(--muted);line-height:1.35">${pt.desc}</div>
+                    </div>
+                    <div style="display:flex;gap:4px">
+                      <button class="btn btn-sec btn-xs" style="flex:1;padding:4px 4px;border-color:rgba(52,211,153,0.4)" onclick="startStaffTask('prospect',{mode:'${k}',instant:false})">⏳ ${estH}h $${pt.cost}M</button>
+                      <button class="btn btn-xs" style="flex:1;padding:4px 4px;background:rgba(251,191,36,0.22);color:var(--gold);border:1px solid var(--gold)" onclick="startStaffTask('prospect',{mode:'${k}',instant:true})">⚡ 即時 $${pt.instantCost}M</button>
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `;
+        })()}
         ${tasks.pr ? renderTaskStatusBox('pr') : `
           <div class="grid-3">
             <button class="btn btn-sec btn-xs" onclick="startStaffTask('pr',{mode:'sponsor'})">🏟️ 贊助活動<br>(4h 賺錢)</button>
@@ -8660,14 +10944,15 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 15.4！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 16.2！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
         <div class="team-badge" onclick="showTeamModal('user')"><div class="team-dot">${user.abbr}</div>${user.name}</div>
-        <div>
-          <span class="pill gold">${G.season===0?'創隊休賽季':'S'+G.season}</span>
-          <span class="pill ${cap.payroll>cap.tax?'red':'green'}">$${cap.payroll}/${cap.soft}M</span>
+        <div style="display:flex;align-items:center;gap:4px">
+          <span class="pill gold">${G.season===0?'創隊':'S'+G.season}</span>
+          <span class="pill ${cap.payroll>cap.tax?'red':'green'}">$${cap.payroll}M</span>
+          <button class="btn btn-sec btn-xs" style="border-color:rgba(192,132,252,0.55);color:#e9d5ff" onclick="switchAppMode('career')">🌟 生涯</button>
         </div>
       </div>
       <div class="ticker" onclick="UI.tab='home';UI.homeSub='news';render()"><span>📢 ${tickerText}</span></div>
@@ -8683,7 +10968,10 @@ function render() {
   `;
 }
 
+loadLegacyPool();
+loadCareerSave();
 loadGame();
+if (UI.appMode === 'career' && C) processCareerOfflineCatchUp(true);
 render();
 </script>
 
@@ -8691,7 +10979,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 15.4 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 16.2 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }

@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 15.4 籃球經理人",
+  "name": "HoopGM 16.2 籃球經理人",
   "short_name": "HoopGM",
-  "description": "主場門票即時入帳、年度轉播分紅、賽季企業贊助合約與財務收支儀表板版",
+  "description": "實況野球風三色特殊能力（青特/金特/紅特）與生涯隨機機緣事件、跨模式傳奇繼承版",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
