@@ -1,7 +1,7 @@
 {
-  "name": "HoopGM 15.2 籃球經理人",
+  "name": "HoopGM 15.4 籃球經理人",
   "short_name": "HoopGM",
-  "description": "五大部門職員S+至C-評級、特質與聘僱市場、球探誤判與離線長週期任務版",
+  "description": "主場門票即時入帳、年度轉播分紅、賽季企業贊助合約與財務收支儀表板版",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>HoopGM 15.2 籃球經理人 (制服組S+至C-評級與聘僱市場版)</title>
+  <title>HoopGM 15.4 籃球經理人 (球團常態營收、門票與贊助合約版)</title>
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#0b1120">
   <meta name="mobile-web-app-capable" content="yes">
@@ -183,6 +183,21 @@
     .chk-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; flex: 1; }
     .chk-row input[type="checkbox"] { width: auto; accent-color: var(--accent); margin: 0; }
     .chk-row input[type="number"], .chk-row select { width: 58px; padding: 2px 5px; font-size: 11px; text-align: center; }
+  
+    .pos-slot-badge {
+      min-width: 34px; height: 34px; border-radius: 9px; font-weight: 900; font-size: 12px;
+      display: grid; place-items: center; flex-shrink: 0;
+      background: rgba(249, 115, 22, 0.18); border: 1.5px solid var(--accent); color: var(--gold);
+    }
+    .sub-picker-backdrop {
+      position: fixed; inset: 0; background: rgba(2, 6, 23, 0.78); z-index: 80;
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+    }
+    .sub-picker-box {
+      width: 100%; max-width: 480px; max-height: 78vh; overflow-y: auto;
+      background: #0f172a; border: 1.5px solid var(--gold); border-radius: 16px;
+      padding: 13px; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    }
   </style>
 </head>
 <body>
@@ -401,6 +416,7 @@ function saveAutoSimSettings() {
 let liveGameState = null;
 let liveTickTimer = null;
 let liveSubSelectedOut = null;
+let liveSubSlotIdx = null;
 let livePanelTab = 'court'; // 'court' | 'tactic' | 'autosim' | 'box'
 
 let UI = {
@@ -3170,6 +3186,7 @@ function startLiveMatch() {
   if (!opp) return;
   liveGameState = createLiveGameState(user, opp, { homeA: G.gameNum % 2 === 0 });
   liveSubSelectedOut = null;
+  liveSubSlotIdx = null;
   livePanelTab = 'court';
   stopLiveTickLoop();
   renderLiveCoachModal();
@@ -3211,8 +3228,15 @@ function liveCallTimeout() {
   renderLiveCoachModal();
 }
 
-function liveSelectOut(pid) {
-  liveSubSelectedOut = (liveSubSelectedOut === pid) ? null : pid;
+function liveSelectOut(pid, slotIdx = 0) {
+  liveSubSelectedOut = pid;
+  liveSubSlotIdx = slotIdx;
+  renderLiveCoachModal();
+}
+
+function liveCloseSubPicker() {
+  liveSubSelectedOut = null;
+  liveSubSlotIdx = null;
   renderLiveCoachModal();
 }
 
@@ -3220,6 +3244,7 @@ function liveConfirmSub(inId) {
   if (!liveGameState || !liveSubSelectedOut) return;
   enqueueLiveCommand(liveGameState, { type: 'SUB', side: 'A', outId: liveSubSelectedOut, inId });
   liveSubSelectedOut = null;
+  liveSubSlotIdx = null;
   if (liveGameState.paused) processCommandQueue(liveGameState);
   renderLiveCoachModal();
 }
@@ -3346,20 +3371,91 @@ function renderLiveCoachModal() {
     </div>
   ` : '';
 
+  const renderSubPickerPopup = () => {
+    if (!liveSubSelectedOut || !sA.players[liveSubSelectedOut]) return '';
+    const outP = sA.players[liveSubSelectedOut];
+    const slotIdx = (liveSubSlotIdx !== null && liveSubSlotIdx >= 0 && liveSubSlotIdx < 5)
+      ? liveSubSlotIdx
+      : Math.max(0, sA.onCourt.indexOf(liveSubSelectedOut));
+    const slotPos = POSITIONS[slotIdx] || outP.pos;
+
+    // 依目標位置優先排序：本職(0) > 次職(1) > 客串(2) > 錯位(3)，同層級再比可用性、評分與體力
+    const sortedBench = sA.bench
+      .map(id => sA.players[id])
+      .filter(Boolean)
+      .sort((a, b) => {
+        const cantA = (a.fouledOut || a.injuredInGame) ? 1 : 0;
+        const cantB = (b.fouledOut || b.injuredInGame) ? 1 : 0;
+        if (cantA !== cantB) return cantA - cantB;
+        const fitA = getPosFitMeta(a, slotPos).tier;
+        const fitB = getPosFitMeta(b, slotPos).tier;
+        if (fitA !== fitB) return fitA - fitB;
+        return (b.ovr - a.ovr) || (b.stamina - a.stamina);
+      });
+
+    return `
+      <div class="sub-picker-backdrop" onclick="if(event.target===this) liveCloseSubPicker()">
+        <div class="sub-picker-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;padding-bottom:8px;border-bottom:1px solid var(--border)">
+            <div>
+              <div style="font-size:14px;font-weight:900;color:var(--gold)">🔄 替換 [${slotPos}] ${outP.name}</div>
+              <div style="font-size:10px;color:var(--muted)">
+                目前體力 ${Math.round(outP.stamina)}% • OVR ${outP.ovr} • 犯規 ${outP.fouls} • ${outP.box.pts}分 ${outP.box.reb}板 ${outP.box.ast}助
+              </div>
+            </div>
+            <button class="btn btn-sec btn-xs" onclick="liveCloseSubPicker()">✕ 取消</button>
+          </div>
+          <div style="font-size:10px;color:var(--cyan);margin-bottom:6px">
+            ✨ 已優先列出 <strong>${slotPos}</strong> 適配替補球員（點選即可預約於下回合上場）：
+          </div>
+          ${sortedBench.length === 0 ? `<div style="font-size:12px;color:var(--muted);text-align:center;padding:16px 0">板凳席目前沒有可替換的球員</div>` : sortedBench.map(p => {
+            const cantPlay = p.fouledOut || p.injuredInGame;
+            const fit = getPosFitMeta(p, slotPos);
+            const stCol = p.stamina >= 65 ? 'var(--green)' : p.stamina >= 45 ? 'var(--gold)' : 'var(--red)';
+            const isMatch = fit.tier <= 1;
+            return `
+              <div onclick="${cantPlay ? '' : `liveConfirmSub('${p.id}')`}" class="p-row" style="padding:7px 9px;margin-bottom:6px;cursor:${cantPlay?'not-allowed':'pointer'};opacity:${cantPlay?0.42:1};border-color:${isMatch?'rgba(52,211,153,0.5)':'var(--border)'};background:${isMatch?'rgba(52,211,153,0.08)':'rgba(15,23,42,0.85)'}">
+                <div class="ovr-badge ${p.ovr>=84?'ovr-gold':p.ovr>=77?'ovr-cyan':''}" style="min-width:34px;height:34px;font-size:13px">${p.ovr}</div>
+                <div style="flex:1;min-width:0">
+                  <div style="font-size:12px;font-weight:800">
+                    ${p.name} <span class="tag">${formatPos(p)}</span>
+                    <span class="tag ${fit.cls}">${fit.label}</span>
+                    ${p.fouledOut?'<span class="tag warn">6犯畢業</span>':p.injuredInGame?'<span class="tag warn">🏥傷退</span>':''}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px;margin-top:3px">
+                    <div class="bar-bg" style="flex:1;height:5px"><div class="bar-fill" style="width:${Math.round(p.stamina)}%;background:${stCol}"></div></div>
+                    <span style="font-size:10px;color:${stCol};font-weight:700;min-width:36px">體${Math.round(p.stamina)}%</span>
+                  </div>
+                  <div style="font-size:10px;color:var(--muted);margin-top:2px">
+                    本場：<strong>${p.box.pts}分 ${p.box.reb}板 ${p.box.ast}助</strong> (${p.box.fgm}/${p.box.fga}) • 上場${Math.round(p.secPlayed/60)}分 • 犯${p.fouls}
+                  </div>
+                </div>
+                <button class="btn btn-xs ${isMatch?'':'btn-sec'}" ${cantPlay?'disabled':''} onclick="event.stopPropagation();liveConfirmSub('${p.id}')">換上</button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+  };
+
   const renderCourtPanel = () => `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <span style="font-size:11px;font-weight:800;color:var(--cyan)">場上五人（點擊選取欲換下球員）</span>
+      <span style="font-size:11px;font-weight:800;color:var(--cyan)">場上五人（點擊任一位置彈窗換人）</span>
       <button class="btn btn-sec btn-xs" onclick="liveRunAutoSubNow()">⚡ 智能換人</button>
     </div>
-    ${sA.onCourt.map(id => {
+    ${sA.onCourt.map((id, idx) => {
       const p = sA.players[id];
-      const sel = liveSubSelectedOut === id;
+      const slotPos = POSITIONS[idx] || p.pos;
+      const fit = getPosFitMeta(p, slotPos);
       const stCol = p.stamina >= 65 ? 'var(--green)' : p.stamina >= 45 ? 'var(--gold)' : 'var(--red)';
       return `
-        <div onclick="liveSelectOut('${id}')" class="p-row" style="padding:6px 8px;margin-bottom:5px;cursor:pointer;border-color:${sel?'var(--gold)':'var(--border)'};background:${sel?'rgba(251,191,36,0.16)':'rgba(15,23,42,0.75)'}">
+        <div onclick="liveSelectOut('${id}', ${idx})" class="p-row" style="padding:7px 9px;margin-bottom:6px;cursor:pointer;border-color:var(--border);background:rgba(15,23,42,0.78)">
+          <div class="pos-slot-badge">${slotPos}</div>
           <div style="flex:1;min-width:0">
             <div style="font-size:12px;font-weight:800">
-              ${p.name} <span class="tag">${p.pos}</span> <span style="font-size:10px;color:var(--muted)">OVR ${p.ovr}</span>
+              ${p.name} <span style="font-size:10px;color:var(--gold)">OVR ${p.ovr}</span>
+              ${fit.tier >= 2 ? `<span class="tag warn">${fit.label}</span>` : `<span style="font-size:10px;color:var(--muted)">(${formatPos(p)})</span>`}
               ${renderFoulDots(p.fouls)}
             </div>
             <div style="display:flex;align-items:center;gap:6px;margin-top:3px">
@@ -3367,35 +3463,14 @@ function renderLiveCoachModal() {
               <span style="font-size:10px;color:${stCol};min-width:34px">體${Math.round(p.stamina)}%</span>
             </div>
           </div>
-          <div style="text-align:right;font-size:10px;min-width:68px">
+          <div style="text-align:right;font-size:10px;min-width:74px">
             <strong>${p.box.pts}分 ${p.box.reb}板 ${p.box.ast}助</strong>
-            <div style="color:${sel?'var(--gold)':'var(--muted)'}">${sel ? '▲ 準備換下' : `${Math.round(p.secPlayed/60)}分 • 犯${p.fouls}`}</div>
+            <div style="color:var(--cyan)">🔄 換人 • ${Math.round(p.secPlayed/60)}m</div>
           </div>
         </div>
       `;
     }).join('')}
-
-    <div style="font-size:11px;font-weight:800;color:var(--gold);margin:8px 0 4px">
-      板凳席 ${liveSubSelectedOut ? `（點擊球員以替換 ${sA.players[liveSubSelectedOut]?.name}，下回合生效）` : '（先點上方場上球員即可換人）'}
-    </div>
-    <div style="max-height:150px;overflow-y:auto">
-      ${sA.bench.map(id => {
-        const p = sA.players[id];
-        const cantPlay = p.fouledOut || p.injuredInGame;
-        return `
-          <div class="p-row" style="padding:5px 8px;margin-bottom:4px;opacity:${cantPlay?0.45:1}">
-            <div style="flex:1;min-width:0">
-              <div style="font-size:11px;font-weight:700">
-                ${p.name} <span class="tag">${p.pos}</span> OVR ${p.ovr}
-                ${p.fouledOut?'<span class="tag warn">6犯畢業</span>':p.injuredInGame?'<span class="tag warn">🏥傷退</span>':''}
-              </div>
-              <div style="font-size:10px;color:var(--muted)">體力 ${Math.round(p.stamina)}% • 犯規 ${p.fouls} • ${p.box.pts}分 ${p.box.reb}板 ${p.box.ast}助</div>
-            </div>
-            <button class="btn btn-xs ${liveSubSelectedOut&&!cantPlay?'':'btn-sec'}" ${!liveSubSelectedOut||cantPlay?'disabled':''} onclick="liveConfirmSub('${id}')">上場</button>
-          </div>
-        `;
-      }).join('')}
-    </div>
+    ${renderSubPickerPopup()}
   `;
 
   const renderTacticPanel = () => `
@@ -3721,6 +3796,7 @@ function hireStaffMember(staffId) {
   }
 
   user.cash = Math.round((user.cash - totalCost) * 10) / 10;
+  ensureFinanceState(); G.finance.staffOut = Math.round((G.finance.staffOut + totalCost) * 10) / 10;
   G.staffMarket.splice(idx, 1);
   if (cur) G.staffMarket.push(cur);
   G.staffRoster[cand.role] = { ...cand, salary: signFee };
@@ -3762,15 +3838,152 @@ function processOffseasonStaffContracts() {
   });
   totalPay = Math.round(totalPay * 10) / 10;
   user.cash = Math.max(0, Math.round((user.cash - totalPay) * 10) / 10);
+  ensureFinanceState(); G.finance.staffOut = Math.round((G.finance.staffOut + totalPay) * 10) / 10;
   G.staffMarket = generateStaffMarket();
   syncLegacyStaffLevels();
   addNews('聯盟焦點', `💼 休賽季制服組薪資結算：共支出 $${totalPay}M`, '人才市場已更新最新一批應徵名師與球探！', 'user');
 }
 
 
+
+// =========================================================================
+// ===== HoopGM 15.4: Club Revenue, Gate Receipts & Season Sponsors ========
+// =========================================================================
+
+function generateSeasonSponsors() {
+  return [
+    {
+      id: 'sp_youth', name: '🌱 潛力培育夥伴合約', upfront: 3.0, bonus: 6.0,
+      targetDesc: '例行賽勝場 ≥ 28 勝，或陣中 23 歲以下年輕球員達場均 14+ 分',
+      tag: '重建／養成推薦'
+    },
+    {
+      id: 'sp_playoff', name: '🔥 季後賽衝刺贊助約', upfront: 2.0, bonus: 11.0,
+      targetDesc: '例行賽勝場 ≥ 42 勝，或成功闖進季後賽',
+      tag: '中游衝刺推薦'
+    },
+    {
+      id: 'sp_champ', name: '👑 豪門冠名贊助合約', upfront: 1.0, bonus: 18.0,
+      targetDesc: '例行賽勝場 ≥ 52 勝，或勇奪年度總冠軍',
+      tag: '爭冠強權推薦'
+    }
+  ];
+}
+
+function ensureFinanceState() {
+  if (!G) return;
+  if (!G.finance || typeof G.finance !== 'object') {
+    G.finance = {
+      season: G.season || 1,
+      gate: 0, pr: 0, tv: 0, sponsor: 0, prize: 0, staffOut: 0,
+      homeGamesCount: 0, lastGate: 0,
+      activeSponsor: null,
+      sponsorOffers: generateSeasonSponsors()
+    };
+  }
+  if (!Array.isArray(G.finance.sponsorOffers) || G.finance.sponsorOffers.length === 0) {
+    G.finance.sponsorOffers = generateSeasonSponsors();
+  }
+}
+
+function resetSeasonFinanceLedger() {
+  if (!G) return;
+  G.finance = {
+    season: G.season,
+    gate: 0, pr: 0, tv: 0, sponsor: 0, prize: 0, staffOut: 0,
+    homeGamesCount: 0, lastGate: 0,
+    activeSponsor: null,
+    sponsorOffers: generateSeasonSponsors()
+  };
+}
+
+function pickSeasonSponsor(spId) {
+  ensureFinanceState();
+  if (G.finance.activeSponsor) return alert('本賽季已簽署企業贊助合約！');
+  const sp = G.finance.sponsorOffers.find(x => x.id === spId);
+  if (!sp) return;
+  const user = getUserTeam();
+  G.finance.activeSponsor = { ...sp, settled: false };
+  if (sp.upfront > 0) {
+    user.cash = Math.round((user.cash + sp.upfront) * 10) / 10;
+    G.finance.sponsor = Math.round((G.finance.sponsor + sp.upfront) * 10) / 10;
+  }
+  addNews('聯盟焦點', `🤝 簽署賽季贊助：${sp.name}`, `立即入帳簽約金 +$${sp.upfront}M，達標獎金 +$${sp.bonus}M（目標：${sp.targetDesc}）！`, 'user');
+  saveGame(); render();
+}
+
+function recordHomeGateRevenue(isPlayoff = false) {
+  ensureFinanceState();
+  const user = getUserTeam();
+  if (!user) return 0;
+  const mktBase = user.market === '大市場' ? 0.42 : user.market === '中市場' ? 0.32 : 0.24;
+  const arenaMult = 1 + ((G.facilities?.arena || 1) - 1) * 0.22;
+  const tierMult = user.tier === 1 ? 1.0 : 0.50;
+  const games = user.wins + user.losses;
+  const winPct = games >= 5 ? (user.wins / games) : 0.5;
+  const starCnt = user.roster.filter(p => !p.stashed && p.ovr >= 84).length;
+  const uniCnt = user.roster.filter(p => !p.stashed && p.unicornKey).length;
+  const hypeAdd = winPct * 0.22 + starCnt * 0.08 + uniCnt * 0.14;
+  const stfPR = getStaff('pr');
+  const prMult = clampF(0.88 + (stfPR.meta.mult - 0.7) * 0.32, 0.85, 1.25);
+
+  let rev = (mktBase + hypeAdd) * arenaMult * tierMult * prMult * (isPlayoff ? 2.1 : 1.0);
+  rev = Math.round(clampF(rev, isPlayoff ? 0.5 : 0.2, isPlayoff ? 2.8 : 1.4) * 100) / 100;
+
+  user.cash = Math.round((user.cash + rev) * 10) / 10;
+  G.finance.gate = Math.round((G.finance.gate + rev) * 10) / 10;
+  G.finance.homeGamesCount = (G.finance.homeGamesCount || 0) + 1;
+  G.finance.lastGate = rev;
+  return rev;
+}
+
+function settleSeasonRevenueAndSponsor() {
+  ensureFinanceState();
+  const user = getUserTeam();
+  if (!user || G.season <= 0) return;
+
+  // 1) 年度聯盟轉播權與周邊分紅（Tier 1 約 $12M~$25M，Tier 2 約 $6M~$12M）
+  const baseTv = user.tier === 1 ? 11.0 : 5.0;
+  const mktBonus = user.market === '大市場' ? 3.5 : user.market === '中市場' ? 1.8 : 0.6;
+  const winBonus = Math.round(user.wins * (user.tier === 1 ? 0.12 : 0.07) * 10) / 10;
+  const arenaBonus = ((G.facilities?.arena || 1) - 1) * 1.1;
+  const stfPR = getStaff('pr');
+  const tvEarn = Math.round(((baseTv + mktBonus + winBonus + arenaBonus) * clampF(stfPR.meta.mult, 0.85, 1.35)) * 10) / 10;
+
+  user.cash = Math.round((user.cash + tvEarn) * 10) / 10;
+  G.finance.tv = Math.round((G.finance.tv + tvEarn) * 10) / 10;
+  addNews('聯盟焦點', `📺 年度轉播權與周邊分紅入帳：+$${tvEarn}M`, `本季主場門票累計進帳 $${G.finance.gate}M（共 ${G.finance.homeGamesCount} 場主場）。`, 'user');
+
+  // 2) 賽季企業贊助目標結算
+  const sp = G.finance.activeSponsor;
+  if (sp && !sp.settled) {
+    sp.settled = true;
+    const madePlayoffs = !!(G.playoffs && (G.playoffs.series || []).some(s => s.aId === 'user' || s.bId === 'user'))
+      || !!(G.playoffs && G.playoffs.champId === 'user')
+      || (G.playoffTeamsOrder || []).includes('user');
+    const wonChamp = !!(G.playoffs && G.playoffs.champId === 'user');
+    const hasYouthStar = user.roster.some(p => !p.stashed && p.age <= 24 && calcPlayerAdvanced(p).ppg >= 14);
+
+    let met = false;
+    if (sp.id === 'sp_youth') met = (user.wins >= 28 || hasYouthStar);
+    else if (sp.id === 'sp_playoff') met = (user.wins >= 42 || madePlayoffs);
+    else if (sp.id === 'sp_champ') met = (user.wins >= 52 || wonChamp);
+
+    if (met) {
+      user.cash = Math.round((user.cash + sp.bonus) * 10) / 10;
+      G.finance.sponsor = Math.round((G.finance.sponsor + sp.bonus) * 10) / 10;
+      addNews('聯盟焦點', `🎉 贊助目標達成！${sp.name} 核發獎金 +$${sp.bonus}M`, `目標「${sp.targetDesc}」順利達標！`, 'user');
+    } else {
+      addNews('聯盟焦點', `📉 贊助目標未達標：${sp.name}`, `本季未能完成「${sp.targetDesc}」，無額外達標獎金。`, 'user');
+    }
+  }
+}
+
+
 function ensureOpsState() {
   if (!G) return;
   ensureStaffSystem();
+  ensureFinanceState();
   if (!G.staffTasks || typeof G.staffTasks !== 'object') G.staffTasks = {};
   if (!G.tacticLevels || typeof G.tacticLevels !== 'object') {
     G.tacticLevels = {};
@@ -4105,6 +4318,7 @@ function claimStaffTask(dept) {
       const prMult = stfPR.meta.mult + (stfPR.trait === '吸金大師' ? 0.2 : 0);
       const earn = Math.round(((4.0 + (G.facilities.arena || 1) * 0.9 + mktBonus + Math.random() * 1.5) * prMult) * 10) / 10;
       user.cash = Math.round((user.cash + earn) * 10) / 10;
+      ensureFinanceState(); G.finance.pr = Math.round((G.finance.pr + earn) * 10) / 10;
       msg = `🏟️ 主題之夜圓滿成功！進帳營運現金 +$${earn}M！`;
       addNews('聯盟焦點', msg, '', 'user');
     } else if (m.mode === 'bonding') {
@@ -4515,6 +4729,7 @@ function finishRound(opp, clutchBoost, shouldRender = true, precomputedRes = nul
   const usedOff = user.tactic === 'fiveOut' ? 'threePt' : user.tactic === 'twinTowers' ? 'inside' : user.tactic === 'paceSpace' ? 'fastBreak' : 'pickRoll';
   const usedDef = user.tactic === 'twinTowers' ? 'zone' : user.tactic === 'paceSpace' ? 'fullPress' : 'manToMan';
   awardMatchTacticProgress(usedOff, usedDef);
+  if (G.gameNum % 2 === 0) recordHomeGateRevenue(false);
   G.gameNum++;
   const logEntry = {
     id: 'g_' + G.season + '_' + G.gameNum, season: G.season, gameNum: G.gameNum,
@@ -4891,7 +5106,7 @@ function runFederationCup(allOut) {
   const champ = alive[0];
   G.cupDone = true;
   if (champ.id === 'user') {
-    user.cash += 15; G.gmStats.cupTitles++;
+    user.cash += 15; G.gmStats.cupTitles++; ensureFinanceState(); G.finance.prize = Math.round((G.finance.prize + 15) * 10) / 10;
     G.cupResult = `🎉 勇奪 40 隊總會盃冠軍！獲得 $15.0M 獎金！`;
     addNews('聯盟焦點', `🏆 ${user.name} 勇奪本季總會盃冠軍！`, '全隊抱走 $15M 獎金！', 'user');
   } else {
@@ -4962,6 +5177,9 @@ function playSinglePlayInMatch(m) {
   m.score = `${tA.abbr} ${r.scoreA}-${r.scoreB} ${tB.abbr}`;
   const wTm = getTeamById(m.winnerId), lTm = getTeamById(m.loserId);
   G.playIn.log.unshift(`${m.label}：${wTm.name} 勝 ${lTm.name} (${m.score})`);
+  if ((tA.id === 'user' && homeA) || (tB.id === 'user' && !homeA)) {
+    recordHomeGateRevenue(true);
+  }
   if (tA.id === 'user' || tB.id === 'user') {
     const opp = tA.id === 'user' ? tB : tA;
     const uIsA = tA.id === 'user';
@@ -5176,7 +5394,7 @@ function finalizePostseason() {
 
   const user = getUserTeam(), prevTier = user.tier;
   if (champ.id === 'user') {
-    G.gmStats.titles++; user.cash += 20;
+    G.gmStats.titles++; user.cash += 20; ensureFinanceState(); G.finance.prize = Math.round((G.finance.prize + 20) * 10) / 10;
     G.postseasonLog.push(`👑 總冠軍誕生！${user.name} 以 ${scoreStr} 擊敗 ${runner.name} 奪冠！FMVP：${fmvp?.name||'-'}（獲 $20M）`);
     G.history.unshift({ season: G.season, champ: user.name, record: `${user.wins}-${user.losses}` });
     G.snapshots.unshift({ id: 'snap_' + G.season, label: `S${G.season} 冠軍 (${user.name})`, power: Math.round(evaluateLineup(user).power) });
@@ -5789,6 +6007,7 @@ function enterOffseason() {
   });
 
   // 執行聯盟年度新陳代謝：老化退休、低戰力淡出聯盟、海外／發展聯盟新血注入與名人堂紀錄
+  settleSeasonRevenueAndSponsor();
   processOffseasonStaffContracts();
   processAnnualLeagueTurnover();
   addNews('選秀動態', `🎱 第 ${G.season + 1} 屆樂透抽籤與合約選項日啟動！`, `本屆選秀評級：${G.draft.grade}，快去開獎爭奪狀元籤！`);
@@ -6178,6 +6397,7 @@ function startNextSeason() {
     addNews('聯盟焦點', `🏀 第 ${G.season} 賽季 82 場例行賽開打！`, '各隊 15 人開季名單定案，全新賽季正式展開！');
   }
   G.playIn = null; G.lottery = null; G.pendingOptions = []; G.rfaOffers = [];
+  resetSeasonFinanceLedger();
   ensureDraftPicks();
   saveGame(); render();
 }
@@ -6739,7 +6959,7 @@ function renderInitWizard() {
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
-        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 15.2 創隊 (雙模式)</div>
+        <div class="team-badge"><div class="team-dot" style="background:${UI.initColor}">GM</div>HoopGM 15.4 創隊 (雙模式)</div>
         ${UI.initMode === 'expansion' ? `<span class="pill ${used > cap ? 'red' : 'green'}">$${used.toFixed(1)}M / $${cap}M</span>` : `<span class="pill gold">S型夢幻選秀</span>`}
       </div>
     </div>
@@ -7674,6 +7894,12 @@ function render() {
                   ${!rep ? `<button class="btn btn-sec btn-xs" onclick="UI.tab='finance';UI.financeSub='ops';render()">🔍 派人情蒐</button>` : ''}
                 </div>
               ` : ''}
+              ${(!G.finance?.activeSponsor && G.gameNum <= 30) ? `
+                <div onclick="UI.tab='finance';UI.financeSub='cba';render()" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-radius:9px;background:rgba(251,191,36,0.14);border:1px solid var(--gold);margin-bottom:8px;font-size:11px">
+                  <span>🤝 <strong>尚未簽署本季企業贊助合約</strong>（簽約即領 $1M~$3M！）</span>
+                  <span style="color:var(--gold);font-size:10px">前往挑選 →</span>
+                </div>
+              ` : ''}
               ${actCnt > 0 ? `
                 <div onclick="UI.tab='finance';UI.financeSub='ops';render()" style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-radius:9px;background:${readyCnt>0?'rgba(52,211,153,0.16)':'rgba(56,189,248,0.1)'};border:1px solid ${readyCnt>0?'var(--green)':'rgba(56,189,248,0.35)'};margin-bottom:8px;font-size:11px">
                   <span>📋 團隊後勤任務：<strong>${actCnt} 項進行中</strong> ${readyCnt>0?`<span class="tag green">${readyCnt} 項可領取!</span>`:''}</span>
@@ -8282,6 +8508,40 @@ function render() {
       </div>
       ${UI.financeSub === 'ops' ? renderOpsView() : UI.financeSub === 'staff' ? renderStaffHiringView() : `
       <div class="card">
+        <div class="card-title"><span>📊 本季球團現金收支儀表板</span><span class="pill gold">現金 $${user.cash}M</span></div>
+        <div style="font-size:10px;color:var(--muted);margin-bottom:8px">每場主場出賽自動入帳門票收入（季後賽翻倍），季末結算聯盟轉播分紅與企業贊助獎金。</div>
+        <div class="grid-3" style="margin-bottom:8px">
+          <div class="stat-box"><div class="stat-lbl">🎟️ 主場門票 (${G.finance.homeGamesCount||0}場)</div><div class="stat-val" style="font-size:13px;color:var(--green)">+$${G.finance.gate||0}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">🏟️ 公關活動</div><div class="stat-val" style="font-size:13px;color:var(--green)">+$${G.finance.pr||0}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">🤝 企業贊助</div><div class="stat-val" style="font-size:13px;color:var(--gold)">+$${G.finance.sponsor||0}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">📺 轉播與分紅</div><div class="stat-val" style="font-size:13px;color:var(--cyan)">+$${G.finance.tv||0}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">🏆 賽事獎金</div><div class="stat-val" style="font-size:13px;color:var(--gold)">+$${G.finance.prize||0}M</div></div>
+          <div class="stat-box"><div class="stat-lbl">👔 制服組支出</div><div class="stat-val" style="font-size:13px;color:var(--red)">-$${G.finance.staffOut||0}M</div></div>
+        </div>
+        ${G.finance.lastGate > 0 ? `<div style="font-size:10px;color:var(--cyan)">最近一場主場門票收入：<strong>+$${G.finance.lastGate}M</strong>（升級魔鬼主場與提升勝率可再放大）</div>` : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>🤝 賽季企業贊助目標合約</span><span class="pill">${G.finance.activeSponsor ? '已簽約' : '3 選 1'}</span></div>
+        ${G.finance.activeSponsor ? `
+          <div style="padding:8px 10px;border-radius:10px;background:rgba(251,191,36,0.12);border:1px solid var(--gold);font-size:11px">
+            <div style="font-weight:800;color:var(--gold);margin-bottom:3px">${G.finance.activeSponsor.name} <span class="tag green">達標獎金 +$${G.finance.activeSponsor.bonus}M</span></div>
+            <div style="color:#e2e8f0">目標：${G.finance.activeSponsor.targetDesc}</div>
+            <div style="font-size:10px;color:var(--muted);margin-top:3px">目前戰績：${user.wins}-${user.losses}（季末進入休賽季時自動結算發放）</div>
+          </div>
+        ` : (G.finance.sponsorOffers || []).map(sp => `
+          <div class="p-row" style="padding:7px 9px">
+            <div style="flex:1;min-width:0">
+              <div style="font-size:12px;font-weight:800">${sp.name} <span class="tag">${sp.tag}</span></div>
+              <div style="font-size:10px;color:var(--muted)">簽約即領 <strong style="color:var(--green)">+$${sp.upfront}M</strong> • 達標再領 <strong style="color:var(--gold)">+$${sp.bonus}M</strong></div>
+              <div style="font-size:10px;color:#cbd5e1">${sp.targetDesc}</div>
+            </div>
+            <button class="btn btn-xs" onclick="pickSeasonSponsor('${sp.id}')">簽約</button>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="card">
         <div class="card-title">三層勞資協議 (CBA) 財務儀表</div>
         <div class="grid-3" style="margin-bottom:8px">
           <div class="stat-box"><div class="stat-lbl">團隊薪資</div><div class="stat-val" style="color:${cap.payroll>cap.tax?'var(--red)':'var(--green)'}">$${cap.payroll}M</div></div>
@@ -8400,7 +8660,7 @@ function render() {
     `;
   }
 
-  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 15.2！';
+  const tickerText = (G.news || []).slice(0, 4).map(n => `[${n.cat}] ${n.title}`).join('　｜　') || '歡迎來到 HoopGM 15.4！';
   document.getElementById('app').innerHTML = `
     <div class="topbar">
       <div class="topbar-row">
@@ -8431,7 +8691,7 @@ render();
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
         navigator.serviceWorker.register('./sw.js')
-          .then((reg) => console.log('HoopGM 15.2 PWA 已啟用:', reg.scope))
+          .then((reg) => console.log('HoopGM 15.4 PWA 已啟用:', reg.scope))
           .catch((err) => console.warn('Service Worker 註冊失敗:', err));
       });
     }
